@@ -9,7 +9,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             // Temporary development entry; the packaged app reads its bundled root configuration.
             let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["HIYORI_PROJECT_ROOT"] ?? FileManager.default.currentDirectoryPath)
-            let fixture = CommandLine.arguments.contains("--fixture")
+            #if DEBUG
+            let fixture = CommandLine.arguments.contains("--fixture") || Bundle.main.object(forInfoDictionaryKey: "HiyoriTestFixture") as? Bool == true
+            #else
+            let fixture = false
+            #endif
             let config = try HostConfiguration(projectRoot: root,
                 backendURL: URL(string: fixture ? "http://127.0.0.1:12495" : "http://127.0.0.1:12393")!, allowFixture: fixture)
             controller = NativeWindowController(configuration: config)

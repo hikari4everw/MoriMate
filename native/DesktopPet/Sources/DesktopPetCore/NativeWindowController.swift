@@ -2,11 +2,17 @@ import AppKit
 import WebKit
 
 @MainActor
-public final class NativeWindowController: NSWindowController, NSWindowDelegate {
+public final class NativeWindowController: NSWindowController, NSWindowDelegate, WKNavigationDelegate {
     public let webView: WKWebView
+    private var bridge: NativeBridge
+    private var navigationGeneration = 0
+    private var activeDocument: String?
 
     public init(configuration: HostConfiguration) {
+        bridge = NativeBridge(origin: configuration.backendURL)
         let preferences = WKWebViewConfiguration()
+        preferences.userContentController.addUserScript(WKUserScript(source: hostBootstrap,
+            injectionTime: .atDocumentStart, forMainFrameOnly: true))
         preferences.mediaTypesRequiringUserActionForPlayback = []
         webView = WKWebView(frame: .zero, configuration: preferences)
         webView.underPageBackgroundColor = .clear
@@ -23,6 +29,8 @@ public final class NativeWindowController: NSWindowController, NSWindowDelegate 
         window.center()
         super.init(window: window)
         window.delegate = self
+        webView.navigationDelegate = self
+        preferences.userContentController.addScriptMessageHandler(WeakHostHandler(self), contentWorld: .page, name: "companion")
         webView.load(URLRequest(url: configuration.backendURL))
     }
 
@@ -34,8 +42,80 @@ public final class NativeWindowController: NSWindowController, NSWindowDelegate 
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    public func setMode(_ mode: HostMode) -> HostState {
+        let state = bridge.setMode(mode)
+        window?.level = mode == .pet ? .floating : .normal
+        window?.setContentSize(mode.defaultSize)
+        publish(state)
+        return state
+    }
+
+    private func publish(_ state: HostState) {
+        guard let activeDocument,
+              let json = try? JSONSerialization.data(withJSONObject: [activeDocument, state.json]),
+              let args = String(data: json, encoding: .utf8) else { return }
+        webView.evaluateJavaScript("window.__hiyoriHostState?.(...\(args))", completionHandler: nil)
+    }
+
+    fileprivate func receive(_ message: WKScriptMessage, reply: @escaping (Any?, String?) -> Void) {
+        let security = message.frameInfo.securityOrigin
+        var origin = URLComponents()
+        origin.scheme = security.protocol
+        origin.host = security.host
+        origin.port = security.port
+        guard message.webView === webView, message.frameInfo.isMainFrame,
+              let source = origin.url, bridge.trusts(source),
+              let body = message.body as? [String: Any], let command = body["command"] as? String,
+              let document = body["document"] as? String else { reply(nil, "Untrusted host request"); return }
+        let generation = navigationGeneration
+        webView.evaluateJavaScript("window.__hiyoriDocumentID") { [weak self] value, error in
+            guard let self, error == nil, self.navigationGeneration == generation,
+                  value as? String == document else { reply(nil, "Stale document"); return }
+            self.activeDocument = document
+            self.bridge.activate(document: document)
+            do {
+                let state = try self.bridge.handle(command: command, mode: body["mode"] as? String,
+                    revision: body["revision"] as? Int, source: source, mainFrame: true, document: document)
+                if command == "setMode" { _ = self.setMode(state.mode) }
+                if command == "hide" { self.window?.orderOut(nil) }
+                reply(state.json, nil)
+            } catch { reply(nil, String(describing: error)) }
+        }
+    }
+
+    public func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        navigationGeneration += 1
+        activeDocument = nil
+        bridge.invalidate()
+    }
+
+    public func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let url = navigationAction.request.url else { decisionHandler(.cancel); return }
+        if bridge.trusts(url), navigationAction.targetFrame?.isMainFrame == true {
+            decisionHandler(.allow)
+        } else {
+            decisionHandler(.cancel)
+            if navigationAction.navigationType == .linkActivated, ["https", "http"].contains(url.scheme) {
+                NSWorkspace.shared.open(url)
+            }
+        }
+    }
+
     public func windowShouldClose(_ sender: NSWindow) -> Bool {
         sender.orderOut(nil)
         return false
+    }
+}
+
+@MainActor
+private final class WeakHostHandler: NSObject, WKScriptMessageHandlerWithReply {
+    weak var controller: NativeWindowController?
+    init(_ controller: NativeWindowController) { self.controller = controller }
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard let controller else { replyHandler(nil, "Host closed"); return }
+        controller.receive(message, reply: replyHandler)
     }
 }

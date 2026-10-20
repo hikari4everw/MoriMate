@@ -44,7 +44,7 @@ function Avatar() {
 }
 
 function Companion({ session, onSessionExpired }: { session: Session; onSessionExpired: (reason: string) => void }) {
-  const { mode, setMode, isElectron } = useMode();
+  const { mode, setMode, isDesktop } = useMode();
   const [connected, setConnected] = useState(false);
   const [status, setStatus] = useState<Status>({ observing: false, muted: false, proactive: true, intensity: 'natural', scene: 'daily', metrics: [] });
   const [history, setHistory] = useState<History[]>([]);
@@ -264,7 +264,7 @@ function Companion({ session, onSessionExpired }: { session: Session; onSessionE
     <header><strong>Hiyori <small>{isOwner ? '本地陪伴' : `${session.guest?.label || '访客'} · 独立空间`}</small></strong><span className={connected ? 'online' : ''}>{connected ? busy ? waiting || '正在回应…' : '已连接' : '等待服务连接'}</span>
       {!connected && <button onClick={() => setReconnectKey(key => key + 1)}>重新连接</button>}
       {!isOwner && <button onClick={async () => { try { await fetch(`${BASE}/api/logout`, { method: 'POST' }); onSessionExpired('已退出，浏览器身份已保留。'); } catch { setError('服务不可用，暂时无法退出。'); } }}>退出</button>}
-      {isElectron && <button onClick={() => setMode(mode === 'pet' ? 'window' : 'pet')}>{mode === 'pet' ? '展开' : '桌宠'}</button>}</header>
+      {isDesktop && <button onClick={() => setMode(mode === 'pet' ? 'window' : 'pet')}>{mode === 'pet' ? '展开' : '桌宠'}</button>}</header>
     <section className="stage"><Avatar /><div className="subtitle">{subtitle}<small>{japanese}</small></div></section>
     <section className="panel">
       <details className="shared-config"><summary>模型与声音设置 · 修改影响所有在线用户</summary>

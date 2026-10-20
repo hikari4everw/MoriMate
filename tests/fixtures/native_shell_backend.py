@@ -5,7 +5,6 @@ The only shared assets are read-only renderer and Live2D files.
 """
 import asyncio
 import json
-import shutil
 import sys
 import tempfile
 import wave
@@ -22,6 +21,7 @@ def prepare_root(root):
     root = Path(root)
     (root / "config").mkdir(exist_ok=True)
     config = json.loads((ROOT / "config/companion.json").read_text())
+    config["voice_label"] = "独立测试 WAV（非真实音色）"
     (root / "config/companion.json").write_text(json.dumps(config))
     (root / "config/persona.md").write_text("独立原生宿主测试。")
     (root / "backend").mkdir(exist_ok=True)
