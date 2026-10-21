@@ -116,7 +116,7 @@ def main():
     saved = ROOT / ".runtime/model-selection.json"
     saved_selection = json.loads(saved.read_text()).get("selection", "") if saved.exists() else ""
     cloud_start = args.model is None and saved_selection.startswith("cloud:")
-    args_model = args.model or "27b"
+    args_model = args.model or (saved_selection if saved_selection in MODELS else "27b")
     try:
         if cloud_start:
             model, backend_name, supports_vision = "cloud", "mlx", False

@@ -16,6 +16,7 @@ public final class CompanionWebView: WKWebView {
 @MainActor
 public final class NativeWindowController: NSWindowController, NSWindowDelegate, WKNavigationDelegate {
     public let webView: WKWebView
+    private var backendURL: URL?
     private var bridge: NativeBridge
     private var activeDocument: String?
     private var activeNavigation: WKNavigation?
@@ -25,7 +26,7 @@ public final class NativeWindowController: NSWindowController, NSWindowDelegate,
     private var applyingLayout = false
     private var lastAppliedFrame: CGRect?
 
-    public init(configuration: HostConfiguration, defaults: UserDefaults = .standard) {
+    public init(configuration: HostConfiguration, defaults: UserDefaults = .standard, loadImmediately: Bool = true) {
         self.defaults = defaults
         placement = defaults.data(forKey: "Hiyori.WindowPlacement.v1").flatMap { try? JSONDecoder().decode(WindowPlacement.self, from: $0) } ?? WindowPlacement()
         bridge = NativeBridge(origin: configuration.backendURL)
@@ -57,10 +58,15 @@ public final class NativeWindowController: NSWindowController, NSWindowDelegate,
         webView.addSubview(dragRegion)
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         applyPlacement()
-        webView.load(URLRequest(url: configuration.backendURL))
+        backendURL = configuration.backendURL
+        if loadImmediately { loadBackend() }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    public func loadBackend() {
+        if let backendURL { webView.load(URLRequest(url: backendURL)) }
+    }
 
     public func show() {
         showWindow(nil)

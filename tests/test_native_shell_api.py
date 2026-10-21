@@ -110,3 +110,9 @@ def test_owner_takeover_leaves_guest_connection_and_database_untouched(tmp_path)
                 closed(owner)
                 guest.send_json({"type": "status"})
                 assert until(guest, "status")["role"] == "guest"
+
+
+def test_health_reports_owned_launcher_instance_without_reading_credentials(tmp_path, monkeypatch):
+    monkeypatch.setenv("HIYORI_LAUNCH_ID", "controlled-instance")
+    with make_client(tmp_path) as client:
+        assert client.get("/health").json()["launch_id"] == "controlled-instance"

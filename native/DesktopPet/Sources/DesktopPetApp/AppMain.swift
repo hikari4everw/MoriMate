@@ -5,6 +5,12 @@ import DesktopPetCore
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var controller: NativeWindowController?
     var statusItem: NSStatusItem?
+    var lifecycle: BackendLifecycle?
+    var startupPanel: NSPanel?
+    var startupText: NSTextField?
+    var retryButton: NSButton?
+    var quitting = false
+    var loadedBackend = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
@@ -17,9 +23,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             #endif
             let config = try HostConfiguration(projectRoot: root,
                 backendURL: URL(string: fixture ? "http://127.0.0.1:12495" : "http://127.0.0.1:12393")!, allowFixture: fixture)
-            controller = NativeWindowController(configuration: config)
+            controller = NativeWindowController(configuration: config, loadImmediately: fixture)
             installMenus()
-            controller?.show()
+            if fixture { controller?.show() }
+            else {
+                let service = BackendLifecycle(configuration: config)
+                lifecycle = service
+                service.onChange = { [weak self] in self?.updateBackendState() }
+                Task { await service.connectOrStart() }
+            }
         } catch {
             let alert = NSAlert()
             alert.messageText = "桌宠启动配置无效"
@@ -70,14 +82,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = item
     }
 
-    @objc private func showPet() { controller?.show() }
+    @objc private func showPet() {
+        if let lifecycle, lifecycle.phase != .attached { updateBackendState() }
+        else { controller?.show() }
+    }
     @objc private func hidePet() { controller?.window?.orderOut(nil) }
-    @objc private func petMode() { _ = controller?.setMode(.pet); controller?.show() }
-    @objc private func windowMode() { _ = controller?.setMode(.window); controller?.show() }
+    @objc private func petMode() { _ = controller?.setMode(.pet); showPet() }
+    @objc private func windowMode() { _ = controller?.setMode(.window); showPet() }
+
+    private func updateBackendState() {
+        guard let lifecycle else { return }
+        if lifecycle.phase == .attached {
+            startupPanel?.orderOut(nil)
+            if !loadedBackend { controller?.loadBackend(); loadedBackend = true }
+            controller?.show()
+            return
+        }
+        if lifecycle.phase == .idle { startupPanel?.orderOut(nil); return }
+        if startupPanel == nil {
+            let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 420, height: 190),
+                styleMask: [.titled, .closable, .utilityWindow], backing: .buffered, defer: false)
+            panel.title = "Hiyori 服务"
+            panel.isReleasedWhenClosed = false
+            let text = NSTextField(wrappingLabelWithString: "")
+            text.frame = NSRect(x: 20, y: 65, width: 380, height: 100)
+            panel.contentView?.addSubview(text)
+            let retry = NSButton(title: "重试连接", target: self, action: #selector(retryService))
+            retry.frame = NSRect(x: 20, y: 18, width: 130, height: 32)
+            panel.contentView?.addSubview(retry)
+            let quit = NSButton(title: "退出", target: NSApp, action: #selector(NSApplication.terminate(_:)))
+            quit.frame = NSRect(x: 280, y: 18, width: 120, height: 32)
+            panel.contentView?.addSubview(quit)
+            panel.center()
+            startupPanel = panel; startupText = text; retryButton = retry
+        }
+        let labels: [BackendPhase: String] = [.probing: "正在检查本机服务…", .starting: "正在启动模型与声音服务，最长等待240秒…", .stopping: "正在关闭本次启动的服务，请稍候…", .failed: lifecycle.error]
+        startupText?.stringValue = labels[lifecycle.phase] ?? lifecycle.error
+        retryButton?.title = lifecycle.stoppingRequested ? "重试退出" : "重试连接"
+        retryButton?.isEnabled = lifecycle.phase == .failed
+        startupPanel?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc private func retryService() {
+        guard let lifecycle else { return }
+        if retryButton?.title == "重试退出" { NSApp.terminate(nil) }
+        else { Task { await lifecycle.connectOrStart() } }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let lifecycle else { return .terminateNow }
+        guard !quitting else { return .terminateCancel }
+        quitting = true
+        Task {
+            let stopped = await lifecycle.shutdown()
+            quitting = false
+            NSApp.reply(toApplicationShouldTerminate: stopped)
+        }
+        return .terminateLater
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        controller?.show()
+        showPet()
         return true
     }
 }

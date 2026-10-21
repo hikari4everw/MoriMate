@@ -282,6 +282,7 @@ def create_app(
             "status": "ok" if model_ready() else "unavailable",
             "service": "hiyori-companion",
             "api_version": 1,
+            "launch_id": os.environ.get("HIYORI_LAUNCH_ID"),
             "local_only": True,
             **model_state(),
             **voice_state(),
