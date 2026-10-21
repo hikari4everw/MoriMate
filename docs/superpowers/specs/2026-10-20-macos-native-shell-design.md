@@ -26,3 +26,7 @@ window.companionHost.version=1；ready()/setMode(pet|window)返回{version:1,mod
 ## 研究参考
 AAAAGENT固定提交2b8863d8f39e6e6fa57de61757528b982b5e870b：参考本地签名、就绪握手/连接代次、布局计算，独立实现，不移植其pet://和stdio通信及其他业务。
 https://github.com/phoiex/AAAAGENT/tree/2b8863d8f39e6e6fa57de61757528b982b5e870b/code/desktop-pet/desktop/native
+
+## 2026-10-21 用户批准的修订
+隔离评估通过后，用户明确批准正式使用 `drawsBackground` KVC（未文档化，接受系统升级兼容风险），继续原生计划。不得由此修改 Gatekeeper 等系统保护。
+桌宠空闲时只看得到角色：隐藏标题栏、头部、聊天、设置和空闲字幕；与角色交互时出现聊天抽屉，Esc／收起关闭并保留草稿；展开窗口保留完整聊天与设置。参考 AAAAGENT 的角色交互与抽屉思路，独立实现。

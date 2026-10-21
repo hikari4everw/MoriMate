@@ -1,6 +1,18 @@
 import AppKit
 import WebKit
 
+// This undocumented WebKit switch was explicitly approved after an isolated pixel test.
+// Revalidate transparency when changing the macOS/WebKit version.
+@MainActor
+public final class CompanionWebView: WKWebView {
+    public override init(frame: NSRect, configuration: WKWebViewConfiguration) {
+        super.init(frame: frame, configuration: configuration)
+        underPageBackgroundColor = .clear
+        setValue(false, forKey: "drawsBackground")
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+}
+
 @MainActor
 public final class NativeWindowController: NSWindowController, NSWindowDelegate, WKNavigationDelegate {
     public let webView: WKWebView
@@ -14,14 +26,15 @@ public final class NativeWindowController: NSWindowController, NSWindowDelegate,
         preferences.userContentController.addUserScript(WKUserScript(source: hostBootstrap,
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
         preferences.mediaTypesRequiringUserActionForPlayback = []
-        webView = WKWebView(frame: .zero, configuration: preferences)
+        webView = CompanionWebView(frame: .zero, configuration: preferences)
         webView.underPageBackgroundColor = .clear
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: HostMode.pet.defaultSize),
-                              styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+        let window = PetWindow(contentRect: NSRect(origin: .zero, size: HostMode.pet.defaultSize),
+                              styleMask: [.borderless, .resizable],
                               backing: .buffered, defer: false)
         window.title = "Hiyori"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
+        window.hasShadow = false
         window.isOpaque = false
         window.backgroundColor = .clear
         window.level = .floating
@@ -44,7 +57,9 @@ public final class NativeWindowController: NSWindowController, NSWindowDelegate,
 
     public func setMode(_ mode: HostMode) -> HostState {
         let state = bridge.setMode(mode)
+        window?.styleMask = mode == .pet ? [.borderless, .resizable] : [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView]
         window?.level = mode == .pet ? .floating : .normal
+        window?.hasShadow = mode == .window
         window?.setContentSize(mode.defaultSize)
         publish(state)
         return state
@@ -131,4 +146,9 @@ private final class WeakHostHandler: NSObject, WKScriptMessageHandlerWithReply {
         guard let controller else { replyHandler(nil, "Host closed"); return }
         controller.receive(message, reply: replyHandler)
     }
+}
+
+private final class PetWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
 }

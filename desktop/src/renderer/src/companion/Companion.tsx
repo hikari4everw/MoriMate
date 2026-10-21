@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useReducer } from 'react';
 import { ChakraProvider, defaultSystem } from '@chakra-ui/react';
 import { ModeProvider, useMode } from '../context/mode-context';
 import { useLive2DModel } from '../hooks/canvas/use-live2d-model';
@@ -11,6 +11,7 @@ import { PersonaPanel, SharingPanel, type PanelInbox } from './sharing-panels';
 import './companion.css';
 import { ModelSettings } from './model-settings';
 import { MemoryPanel } from './memory-panel';
+import { initialPetChat, petChatReducer } from './pet-chat';
 import { modelAccess } from './protocol';
 
 const BASE = window.location.protocol === 'http:' && window.location.port !== '5173'
@@ -57,7 +58,18 @@ function Companion({ session, onSessionExpired }: { session: Session; onSessionE
   const [cropMode, setCropMode] = useState<'game' | 'dialogue'>('dialogue');
   const [scene, setScene] = useState('拔作岛·主存档');
   const [ocr, setOcr] = useState('');
-  const [input, setInput] = useState('');
+  const [petChat, dispatchPetChat] = useReducer(petChatReducer, initialPetChat);
+  const input = petChat.draft;
+  const setInput = (value: string) => dispatchPetChat({ type: 'edit', value });
+  const chatInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (mode === 'pet' && petChat.open) chatInput.current?.focus();
+  }, [mode, petChat.open]);
+  useEffect(() => {
+    const open = () => dispatchPetChat({ type: 'open' });
+    window.addEventListener('companion-open-chat', open);
+    return () => window.removeEventListener('companion-open-chat', open);
+  }, []);
   const [subtitle, setSubtitle] = useState('一起聊会儿？');
   const [japanese, setJapanese] = useState('');
   const [error, setError] = useState('');
@@ -260,13 +272,18 @@ function Companion({ session, onSessionExpired }: { session: Session; onSessionE
   };
   const renderRegion = (value: Region | null, className: string) => value && <div className={`crop ${className}`} style={{ left: `${value[0] * 100}%`, top: `${value[1] * 100}%`, width: `${value[2] * 100}%`, height: `${value[3] * 100}%` }} />;
 
-  return <main className={`companion ${mode}`}>
+  return <main className={`companion ${mode}${petChat.open ? ' chat-open' : ''}`} onKeyDown={event => {
+    if (mode === 'pet') dispatchPetChat({ type: 'key', key: event.key, composing: event.nativeEvent.isComposing });
+  }}>
     <header><strong>Hiyori <small>{isOwner ? '本地陪伴' : `${session.guest?.label || '访客'} · 独立空间`}</small></strong><span className={connected ? 'online' : ''}>{connected ? busy ? waiting || '正在回应…' : '已连接' : '等待服务连接'}</span>
       {!connected && <button onClick={() => setReconnectKey(key => key + 1)}>重新连接</button>}
       {!isOwner && <button onClick={async () => { try { await fetch(`${BASE}/api/logout`, { method: 'POST' }); onSessionExpired('已退出，浏览器身份已保留。'); } catch { setError('服务不可用，暂时无法退出。'); } }}>退出</button>}
       {isDesktop && <button onClick={() => setMode(mode === 'pet' ? 'window' : 'pet')}>{mode === 'pet' ? '展开' : '桌宠'}</button>}</header>
-    <section className="stage"><Avatar /><div className="subtitle">{subtitle}<small>{japanese}</small></div></section>
-    <section className="panel">
+    <section className="stage" role={mode === 'pet' ? 'button' : undefined} tabIndex={mode === 'pet' ? 0 : undefined} aria-label={mode === 'pet' ? '点击角色打开聊天，拖动可移动' : undefined}
+      onClick={() => { if (mode === 'pet') dispatchPetChat({ type: 'open' }); }}
+      onKeyDown={event => { if (mode === 'pet' && ['Enter', ' '].includes(event.key) && event.target === event.currentTarget) { event.preventDefault(); dispatchPetChat({ type: 'open' }); } }}><Avatar /><div className="subtitle">{subtitle}<small>{japanese}</small></div></section>
+    <section className="panel" hidden={mode === 'pet' && !petChat.open} aria-label="聊天面板">
+      {mode === 'pet' && <div className="pet-chat-actions"><button onClick={() => dispatchPetChat({ type: 'close' })}>收起</button><button onClick={() => setMode('window')}>展开设置</button></div>}
       <details className="shared-config"><summary>模型与声音设置 · 修改影响所有在线用户</summary>
       <div className="model-controls" aria-label="模型设置">
         <label>模型<select aria-label="选择模型" value={(modelSwitching ? status.target_model_key : status.active_model_key) || ''} disabled={!isOwner || !connected || switching || !status.managed_models} onChange={e => changeModelConfig({ type: 'model-switch', model_key: e.target.value })}>
@@ -333,7 +350,7 @@ function Companion({ session, onSessionExpired }: { session: Session; onSessionE
         {!audioReady && <button disabled={busy} onClick={() => void unlockAudio()}>启用声音</button>}
       </div>
       {error && <div role="alert" className="error" onClick={() => setError('')}>{error}</div>}
-      <form onSubmit={e => { e.preventDefault(); submit(); }}><input aria-label="输入中文消息" value={input} maxLength={4000} onChange={e => setInput(e.target.value)} placeholder="想聊点什么？" /><button className="primary" disabled={!connected || modelUnavailable || !input.trim()}>发送</button></form>
+      <form onSubmit={e => { e.preventDefault(); submit(); }}><input ref={chatInput} aria-label="输入中文消息" value={input} maxLength={4000} onChange={e => setInput(e.target.value)} placeholder="想聊点什么？" /><button className="primary" disabled={!connected || modelUnavailable || !input.trim()}>发送</button></form>
       <footer>中文显示 · 日语发声 · {status.voice_label || '本地语音'}
         {timing.queue_seconds !== undefined && ` · 排队 ${timing.queue_seconds}s`}
         {timing.model_wait_seconds !== undefined && ` · 模型首句 ${timing.model_wait_seconds}s`}

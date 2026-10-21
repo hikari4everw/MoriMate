@@ -1,10 +1,7 @@
 import AppKit
 import WebKit
 import XCTest
-
-private final class TransparentProbeWebView: WKWebView {
-    override var isOpaque: Bool { false }
-}
+@testable import DesktopPetCore
 
 @MainActor
 final class WebKitTransparencyTests: XCTestCase, WKNavigationDelegate {
@@ -12,15 +9,12 @@ final class WebKitTransparencyTests: XCTestCase, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loaded?.fulfill() }
 
-    func testPublicBackgroundConfigurationProducesTransparentPixels() async throws {
+    func testHostBackgroundConfigurationProducesTransparentPixels() async throws {
         guard ProcessInfo.processInfo.environment["HIYORI_NATIVE_UI_TEST"] == "1" else {
-            throw XCTSkip("Opt-in real WebKit gate; currently BLOCKED, see docs/macos-native-validation.md")
+            throw XCTSkip("Opt-in real WebKit gate; see docs/macos-native-validation.md")
         }
         _ = NSApplication.shared
-        let web = TransparentProbeWebView(frame: NSRect(x: 0, y: 0, width: 200, height: 200))
-        web.underPageBackgroundColor = .clear
-        web.wantsLayer = true
-        web.layer?.backgroundColor = NSColor.clear.cgColor
+        let web = CompanionWebView(frame: NSRect(x: 0, y: 0, width: 200, height: 200), configuration: WKWebViewConfiguration())
         web.navigationDelegate = self
         let window = NSWindow(contentRect: web.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isOpaque = false
