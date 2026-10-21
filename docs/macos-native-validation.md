@@ -48,8 +48,28 @@ HIYORI_NATIVE_UI_TEST=1 swift test --package-path native/DesktopPet --build-path
 
 ## 自动化与后续
 
-执行前 Python 基线为 214 passed / 2 skipped；renderer 类型检查已有 585 项错误。此次对后端业务和生产数据没有修改。本轮回归为 Python 215 passed / 2 skipped，Swift 单元用例 4 passed / 1 UI gate skipped，Node 12 passed。前端生产构建与 node 类型检查通过；renderer 仍为 585 项，逐条对比新增 0 项。显式透明验收命令已两次失败，不计入通过项。
+执行前 Python 基线为 214 passed / 2 skipped；renderer 类型检查已有 585 项错误。此次对后端业务和生产数据没有修改。本轮回归为 Python 215 passed / 2 skipped，Swift 单元用例 7 passed / 1 UI gate skipped，Node 12 passed。前端生产构建与 node 类型检查通过；renderer 仍为 585 项，逐条对比新增 0 项。显式透明验收命令已两次失败，不计入通过项。
 
-实机截图保存在 `.runtime/native-validation/public-transparency.png`（本机测试产物，不提交）。独立审查待补记。
+实机截图保存在 `.runtime/native-validation/public-transparency.jpg`（本机测试产物，不提交）。独立审查发现 1 项 Important：provisional 导航期间旧文档可重新激活桥接。已先用现有接口复现 `XCTAssertThrowsError failed: did not throw`，再修复：加载期间禁止激活，提交和失败恢复各自更新代次，回调核对代次；控制器忽略旧 WKNavigation 的提交／失败事件。新增覆盖提交边界与失败恢复的测试。修复后 Swift 7 passed / 1 UI gate skipped；Python 215 passed / 2 skipped、Node 12 passed、生产构建及 node 类型检查通过。没有第二轮审查或延后的小问题。
 
 Task 1 已完成；Task 2 的桥接单元测试通过，但整体任务被兼容性关卡阻塞；Task 3–7 未执行。待用户决定是否允许另行评估未文档化 WebKit 开关，或调整渲染方案后，再恢复后续计划。没有生成最终 `.runtime/macos/Hiyori.app` 或新增正式启动命令。
+
+## 2026-10-21：获准的隔离 KVC 评估
+
+用户明确允许仅在隔离原型评估 AAAAGENT 的 `drawsBackground` KVC。可复现构建脚本：
+
+```sh
+.venv/bin/python tests/fixtures/build_native_transparency_probe.py
+```
+
+该脚本将原生包复制到 `.runtime/native-transparency-probe/package`，仅修改副本；正式 `native/DesktopPet/Sources` 没有加入 KVC。构建出的 `.runtime/native-transparency-probe/Hiyori Transparency Probe.app` 为 Debug、端口 12495、本地 ad-hoc 签名，并通过签名完整性校验。
+
+隔离副本执行以下命令，透明空白像素断言通过（1 passed）：
+
+```sh
+HIYORI_NATIVE_UI_TEST=1 swift test --package-path .runtime/native-transparency-probe/package --build-path .runtime/native-transparency-probe/build --filter WebKitTransparencyTests
+```
+
+实机测试中，Hiyori、模式切换和中文测试消息可用，确定性 WAV 的实际首句播放反馈约 0.087 秒（第二句延迟 3 秒生成）。截图保存在 `.runtime/native-validation/private-transparency.jpg`；截图工具输出为已铺底 JPEG，截图白底不能单独证明桌面合成透明，需结合 WebKit alpha 断言及用户实机观察。首次长时间闲置后截图未显示角色，切换模式后恢复，尚未确定原因；后续启动与长运行验证应覆盖此项。
+
+本次评估未证明系统升级后的兼容性、真实中文 IME、真实 Roxy 音质或 30 分钟稳定性。正式采用与聊天区默认收起设计正在等待用户确认。

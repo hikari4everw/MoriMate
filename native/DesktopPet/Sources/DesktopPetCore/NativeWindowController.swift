@@ -5,8 +5,8 @@ import WebKit
 public final class NativeWindowController: NSWindowController, NSWindowDelegate, WKNavigationDelegate {
     public let webView: WKWebView
     private var bridge: NativeBridge
-    private var navigationGeneration = 0
     private var activeDocument: String?
+    private var activeNavigation: WKNavigation?
 
     public init(configuration: HostConfiguration) {
         bridge = NativeBridge(origin: configuration.backendURL)
@@ -67,12 +67,11 @@ public final class NativeWindowController: NSWindowController, NSWindowDelegate,
               let source = origin.url, bridge.trusts(source),
               let body = message.body as? [String: Any], let command = body["command"] as? String,
               let document = body["document"] as? String else { reply(nil, "Untrusted host request"); return }
-        let generation = navigationGeneration
+        let generation = bridge.generation
         webView.evaluateJavaScript("window.__hiyoriDocumentID") { [weak self] value, error in
-            guard let self, error == nil, self.navigationGeneration == generation,
-                  value as? String == document else { reply(nil, "Stale document"); return }
+            guard let self, error == nil, value as? String == document,
+                  self.bridge.activate(document: document, generation: generation) else { reply(nil, "Stale document"); return }
             self.activeDocument = document
-            self.bridge.activate(document: document)
             do {
                 let state = try self.bridge.handle(command: command, mode: body["mode"] as? String,
                     revision: body["revision"] as? Int, source: source, mainFrame: true, document: document)
@@ -84,9 +83,23 @@ public final class NativeWindowController: NSWindowController, NSWindowDelegate,
     }
 
     public func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        navigationGeneration += 1
+        activeNavigation = navigation
         activeDocument = nil
         bridge.invalidate()
+    }
+
+    public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard let navigation, navigation === activeNavigation else { return }
+        activeDocument = nil
+        bridge.commitNavigation()
+    }
+
+    public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                        withError error: Error) {
+        guard let navigation, navigation === activeNavigation else { return }
+        activeNavigation = nil
+        activeDocument = nil
+        bridge.recoverProvisionalNavigation()
     }
 
     public func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,

@@ -12,10 +12,32 @@ public struct NativeBridge {
     public private(set) var state = HostState(mode: .pet, revision: 0)
     private let origin: URL
     private var document: String?
+    public private(set) var generation = 0
+    private var acceptingDocument = false
 
     public init(origin: URL) { self.origin = origin }
-    public mutating func activate(document: String) { self.document = document }
-    public mutating func invalidate() { document = nil }
+    @discardableResult
+    public mutating func activate(document: String, generation: Int) -> Bool {
+        guard acceptingDocument, generation == self.generation else { return false }
+        self.document = document
+        return true
+    }
+
+    public mutating func invalidate() {
+        generation += 1
+        acceptingDocument = false
+        document = nil
+    }
+
+    public mutating func commitNavigation() {
+        generation += 1
+        acceptingDocument = true
+        document = nil
+    }
+
+    // A failed provisional load leaves the previously committed page visible.
+    // It may handshake again, but no verification started before failure survives.
+    public mutating func recoverProvisionalNavigation() { commitNavigation() }
 
     public func trusts(_ source: URL) -> Bool {
         source.scheme == origin.scheme && source.host == origin.host && source.port == origin.port
@@ -29,7 +51,7 @@ public struct NativeBridge {
 
     public mutating func handle(command: String, mode: String?, revision: Int?, source: URL,
                                 mainFrame: Bool, document: String) throws -> HostState {
-        guard mainFrame, trusts(source), self.document == document else { throw BridgeError.untrusted }
+        guard acceptingDocument, mainFrame, trusts(source), self.document == document else { throw BridgeError.untrusted }
         switch command {
         case "ready", "hide": return state
         case "setMode":
