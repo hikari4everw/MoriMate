@@ -14,15 +14,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
-            // Temporary development entry; the packaged app reads its bundled root configuration.
-            let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["HIYORI_PROJECT_ROOT"] ?? FileManager.default.currentDirectoryPath)
             #if DEBUG
             let fixture = CommandLine.arguments.contains("--fixture") || Bundle.main.object(forInfoDictionaryKey: "HiyoriTestFixture") as? Bool == true
             #else
             let fixture = false
             #endif
+            let root: URL
+            if let configURL = Bundle.main.url(forResource: "host", withExtension: "json") {
+                root = try HostConfiguration.packagedRoot(from: Data(contentsOf: configURL))
+            } else {
+                #if DEBUG
+                root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["HIYORI_PROJECT_ROOT"] ?? FileManager.default.currentDirectoryPath)
+                #else
+                throw ConfigurationError.missingBundleConfiguration
+                #endif
+            }
             let config = try HostConfiguration(projectRoot: root,
                 backendURL: URL(string: fixture ? "http://127.0.0.1:12495" : "http://127.0.0.1:12393")!, allowFixture: fixture)
+            if !fixture { try config.validateProject() }
             controller = NativeWindowController(configuration: config, loadImmediately: fixture)
             installMenus()
             if fixture { controller?.show() }
@@ -35,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } catch {
             let alert = NSAlert()
             alert.messageText = "桌宠启动配置无效"
-            alert.informativeText = String(describing: error)
+            alert.informativeText = error.localizedDescription
             alert.runModal()
             NSApp.terminate(nil)
         }

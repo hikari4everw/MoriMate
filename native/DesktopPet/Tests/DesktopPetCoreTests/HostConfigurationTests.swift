@@ -10,6 +10,22 @@ final class HostConfigurationTests: XCTestCase {
         XCTAssertEqual(HostMode.window.defaultSize, CGSize(width: 900, height: 670))
     }
 
+    func testPackagedRootHandlesUnicodeAndRejectsMovedProject() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + " 中文 项目")
+        defer { try? FileManager.default.removeItem(at: root) }
+        for name in [".venv/bin/python", "scripts/run_local.py", "desktop/out/renderer/index.html"] {
+            let url = root.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: url)
+        }
+        let data = try JSONSerialization.data(withJSONObject: ["project_root": root.path])
+        let decoded = try HostConfiguration.packagedRoot(from: data)
+        let config = try HostConfiguration(projectRoot: decoded)
+        XCTAssertNoThrow(try config.validateProject())
+        try FileManager.default.removeItem(at: root)
+        XCTAssertThrowsError(try config.validateProject())
+    }
+
     func testOnlyProductionAndExplicitFixtureOriginsAllowed() throws {
         for address in ["https://127.0.0.1:12393", "http://evil:12393", "http://localhost:12393",
                         "http://127.0.0.1:8080", "http://127.0.0.1:12393/other", "http://user@127.0.0.1:12393",
