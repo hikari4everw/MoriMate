@@ -1,4 +1,5 @@
 import asyncio
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -116,3 +117,31 @@ def test_health_reports_owned_launcher_instance_without_reading_credentials(tmp_
     monkeypatch.setenv("HIYORI_LAUNCH_ID", "controlled-instance")
     with make_client(tmp_path) as client:
         assert client.get("/health").json()["launch_id"] == "controlled-instance"
+
+
+def test_concurrent_takeover_deadline_includes_admission_wait(tmp_path, monkeypatch):
+    import open_llm_vtuber.companion.app as module
+
+    class SlowCleanupModel:
+        async def stream(self, *args, **kwargs):
+            try:
+                yield '{"zh":"生成中。","ja":"生成中です。"}'
+                await asyncio.sleep(60)
+            finally:
+                await asyncio.sleep(0.6)
+
+    make_client(tmp_path)
+    monkeypatch.setattr(module, "OWNER_TAKEOVER_TIMEOUT", 0.1)
+    with TestClient(create_app(tmp_path, model=SlowCleanupModel(), voice=object(), capture=Capture())) as client:
+        with client.websocket_connect("/client-ws") as old:
+            until(old, "memories")
+            old.send_json({"type": "text-input", "text": "固定测试"})
+            until(old, "sentence")
+            def takeover(_):
+                started = time.monotonic()
+                response = client.post("/api/owner-takeover", headers=ORIGIN)
+                return response.status_code, time.monotonic() - started
+            with ThreadPoolExecutor(4) as pool:
+                results = list(pool.map(takeover, range(4)))
+            assert [status for status, _ in results] == [503] * 4
+            assert max(elapsed for _, elapsed in results) < 0.25

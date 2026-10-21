@@ -40,7 +40,7 @@ html, body, #root { width:100%;height:100%;margin:0;overflow:hidden;background:t
   .persona-panel textarea { min-height:160px; }.shared-config { max-height:30dvh; }.access-card { padding:20px; }
 }
 @media (max-height:520px) and (max-width:760px) {
-  .companion.window { grid-template-rows:40px 0 minmax(0,1fr); }.stage { visibility:hidden; }.panel footer { display:none; }
+  .companion.window { grid-template-rows:40px 0 minmax(0,1fr); }.companion.window .stage { visibility:hidden; }.panel footer { display:none; }
 }
 
 .settings form { display:flex;flex-direction:column;gap:10px; }
@@ -53,6 +53,7 @@ html, body, #root { width:100%;height:100%;margin:0;overflow:hidden;background:t
 .pet > header { display:none; }
 .pet > .stage { position:absolute;inset:0;cursor:pointer; }
 .pet:not(.chat-open) .subtitle { display:none; }
+.pet.chat-open .subtitle { bottom:calc(52% + 16px);max-height:25%;overflow:auto; }
 .pet > .panel { position:absolute;bottom:8px;left:8px;right:8px;z-index:2;max-height:52%; }
 .pet > .panel[hidden] { display:none; }
 .pet .shared-config { display:none; }

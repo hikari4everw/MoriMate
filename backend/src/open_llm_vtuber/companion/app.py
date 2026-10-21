@@ -295,15 +295,16 @@ def create_app(
             f"http://127.0.0.1:{port}", f"http://localhost:{port}"
         }:
             raise HTTPException(status_code=403, detail="只能从本机主人页面接管")
-        async with owner_admission:
-            connection = connections.get("owner")
-            if connection:
-                connection["close"] = (4409, "主人会话已切换到另一个窗口")
-                connection["revoked"].set()
-                try:
-                    await asyncio.wait_for(connection["done"].wait(), OWNER_TAKEOVER_TIMEOUT)
-                except TimeoutError:
-                    raise HTTPException(status_code=503, detail="旧主人仍在清理，请稍后重试")
+        try:
+            async with asyncio.timeout(OWNER_TAKEOVER_TIMEOUT):
+                async with owner_admission:
+                    connection = connections.get("owner")
+                    if connection:
+                        connection["close"] = (4409, "主人会话已切换到另一个窗口")
+                        connection["revoked"].set()
+                        await connection["done"].wait()
+        except TimeoutError:
+            raise HTTPException(status_code=503, detail="旧主人仍在清理，请稍后重试")
         return {"status": "released"}
 
     @app.get("/api/session")
