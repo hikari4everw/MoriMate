@@ -19,8 +19,15 @@ public final class NativeWindowController: NSWindowController, NSWindowDelegate,
     private var bridge: NativeBridge
     private var activeDocument: String?
     private var activeNavigation: WKNavigation?
+    private var placement: WindowPlacement
+    private let defaults: UserDefaults
+    private let dragRegion = PetDragRegion()
+    private var applyingLayout = false
+    private var lastAppliedFrame: CGRect?
 
-    public init(configuration: HostConfiguration) {
+    public init(configuration: HostConfiguration, defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        placement = defaults.data(forKey: "Hiyori.WindowPlacement.v1").flatMap { try? JSONDecoder().decode(WindowPlacement.self, from: $0) } ?? WindowPlacement()
         bridge = NativeBridge(origin: configuration.backendURL)
         let preferences = WKWebViewConfiguration()
         preferences.userContentController.addUserScript(WKUserScript(source: hostBootstrap,
@@ -44,6 +51,12 @@ public final class NativeWindowController: NSWindowController, NSWindowDelegate,
         window.delegate = self
         webView.navigationDelegate = self
         preferences.userContentController.addScriptMessageHandler(WeakHostHandler(self), contentWorld: .page, name: "companion")
+        dragRegion.onTap = { [weak self] in
+            self?.webView.evaluateJavaScript("window.dispatchEvent(new Event('companion-open-chat'))", completionHandler: nil)
+        }
+        webView.addSubview(dragRegion)
+        NotificationCenter.default.addObserver(self, selector: #selector(screensChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        applyPlacement()
         webView.load(URLRequest(url: configuration.backendURL))
     }
 
@@ -56,14 +69,55 @@ public final class NativeWindowController: NSWindowController, NSWindowDelegate,
     }
 
     public func setMode(_ mode: HostMode) -> HostState {
+        guard bridge.state.mode != mode else { return bridge.state }
+        rememberFrame()
+        applyingLayout = true
         let state = bridge.setMode(mode)
         window?.styleMask = mode == .pet ? [.borderless, .resizable] : [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView]
         window?.level = mode == .pet ? .floating : .normal
         window?.hasShadow = mode == .window
-        window?.setContentSize(mode.defaultSize)
+        applyPlacement()
+        applyingLayout = false
         publish(state)
         return state
     }
+
+    private func visibleFrame(for proposed: CGRect?) -> CGRect {
+        let screens = NSScreen.screens
+        if let proposed, let best = screens.max(by: {
+            let a = $0.visibleFrame.intersection(proposed), b = $1.visibleFrame.intersection(proposed)
+            return (a.isNull ? 0 : a.width * a.height) < (b.isNull ? 0 : b.width * b.height)
+        }), best.visibleFrame.intersects(proposed) { return best.visibleFrame }
+        return NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
+    }
+
+    private func applyPlacement() {
+        let mode = bridge.state.mode
+        let frame = placement.frame(for: mode, visibleFrame: visibleFrame(for: placement.preferred(mode)))
+        applyingLayout = true
+        lastAppliedFrame = frame
+        window?.setFrame(frame, display: true)
+        updateDragRegion()
+        applyingLayout = false
+    }
+
+    private func rememberFrame() {
+        guard !applyingLayout, let frame = window?.frame, frame != lastAppliedFrame else { return }
+        lastAppliedFrame = nil
+        placement.remember(frame, mode: bridge.state.mode)
+        if let data = try? JSONEncoder().encode(placement) { defaults.set(data, forKey: "Hiyori.WindowPlacement.v1") }
+    }
+
+    private func updateDragRegion() {
+        let size = webView.bounds.size
+        dragRegion.isHidden = bridge.state.mode != .pet
+        dragRegion.frame = CGRect(x: size.width * 0.2, y: size.height * (webView.isFlipped ? 0.1 : 0.56),
+            width: size.width * 0.6, height: size.height * 0.34)
+    }
+
+    @objc private func screensChanged() { applyPlacement() }
+    public func windowDidMove(_ notification: Notification) { rememberFrame() }
+    public func windowDidResize(_ notification: Notification) { updateDragRegion(); rememberFrame() }
 
     private func publish(_ state: HostState) {
         guard let activeDocument,
@@ -88,7 +142,8 @@ public final class NativeWindowController: NSWindowController, NSWindowDelegate,
                   self.bridge.activate(document: document, generation: generation) else { reply(nil, "Stale document"); return }
             self.activeDocument = document
             do {
-                let state = try self.bridge.handle(command: command, mode: body["mode"] as? String,
+                var validated = self.bridge
+                let state = try validated.handle(command: command, mode: body["mode"] as? String,
                     revision: body["revision"] as? Int, source: source, mainFrame: true, document: document)
                 if command == "setMode" { _ = self.setMode(state.mode) }
                 if command == "hide" { self.window?.orderOut(nil) }
@@ -151,4 +206,17 @@ private final class WeakHostHandler: NSObject, WKScriptMessageHandlerWithReply {
 private final class PetWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+}
+
+@MainActor
+private final class PetDragRegion: NSView {
+    var onTap: (() -> Void)?
+    override var isOpaque: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {
+        let start = NSEvent.mouseLocation
+        window?.performDrag(with: event)
+        let end = NSEvent.mouseLocation
+        if hypot(end.x - start.x, end.y - start.y) < 4 { onTap?() }
+    }
 }
