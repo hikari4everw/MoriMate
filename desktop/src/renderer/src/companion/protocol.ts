@@ -21,3 +21,7 @@ export function modelAccess(owner: boolean, connected: boolean, status: {
 export function connectionSubmission(connection: object, key: string) {
   return { type: 'cloud-save', connection, ...(key.trim() ? { api_key: key.trim() } : {}) };
 }
+
+export function ownerClosePolicy(code: number): { retry: boolean; takeover: boolean } {
+  return { retry: code !== 4409 && code !== 1008, takeover: code === 4409 };
+}

@@ -18,3 +18,10 @@ test('host state rejects malformed and stale revisions', () => {
   assert.equal(accept({ version: 1, mode: 'window', revision: 3.5 }), false);
   assert.equal(seen.length, 2);
 });
+
+import { ownerClosePolicy } from '../src/renderer/src/companion/protocol.ts';
+test('owner handoff never automatically reconnects or takes over', () => {
+  assert.deepEqual(ownerClosePolicy(4409), { retry: false, takeover: true });
+  assert.deepEqual(ownerClosePolicy(1008), { retry: false, takeover: false });
+  assert.deepEqual(ownerClosePolicy(1006), { retry: true, takeover: false });
+});

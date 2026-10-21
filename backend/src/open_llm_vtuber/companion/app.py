@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlparse
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from .capture import WindowCapture
@@ -24,6 +24,8 @@ from .voice_service import BUSY_PHASES, VoiceService
 from ..tts.voicevox_tts import TTSEngine
 
 ROOT = Path(__file__).resolve().parents[4]
+
+OWNER_TAKEOVER_TIMEOUT = 5
 
 GUEST_COMMANDS = {
     "text-input",
@@ -172,6 +174,7 @@ def create_app(
     app.state.model_service = manager
     app.state.voice_service = voices
     connections = {}
+    owner_admission = asyncio.Lock()
     scheduler = GenerationScheduler()
     changed_by = ""
 
@@ -214,7 +217,7 @@ def create_app(
             "http://localhost:5173",
             "http://127.0.0.1:5173",
         ],
-        allow_methods=["GET"],
+        allow_methods=["GET", "POST"],
     )
     model = model or LocalModel(
         config["model_url"], config["model"], backend=config["backend"]
@@ -277,10 +280,30 @@ def create_app(
     async def health():
         return {
             "status": "ok" if model_ready() else "unavailable",
+            "service": "hiyori-companion",
+            "api_version": 1,
             "local_only": True,
             **model_state(),
             **voice_state(),
         }
+
+    @app.post("/api/owner-takeover")
+    async def owner_takeover(request: Request):
+        port = request.url.port or 12393
+        if request.headers.get("origin") not in {
+            f"http://127.0.0.1:{port}", f"http://localhost:{port}"
+        }:
+            raise HTTPException(status_code=403, detail="只能从本机主人页面接管")
+        async with owner_admission:
+            connection = connections.get("owner")
+            if connection:
+                connection["close"] = (4409, "主人会话已切换到另一个窗口")
+                connection["revoked"].set()
+                try:
+                    await asyncio.wait_for(connection["done"].wait(), OWNER_TAKEOVER_TIMEOUT)
+                except TimeoutError:
+                    raise HTTPException(status_code=503, detail="旧主人仍在清理，请稍后重试")
+        return {"status": "released"}
 
     @app.get("/api/session")
     async def session():
@@ -297,16 +320,24 @@ def create_app(
         if owner and not allowed_origin(ws.headers.get("origin"), ws.url.port):
             await ws.close(code=1008)
             return
-        if identity in connections:
-            await ws.accept()
-            await ws.close(code=4409, reason="此身份已有聊天页面，请先关闭原页面")
-            return
         connection = {
             "revoked": asyncio.Event(),
             "done": asyncio.Event(),
             "close": None,
         }
-        connections[identity] = connection
+        if owner:
+            async with owner_admission:
+                admitted = identity not in connections
+                if admitted:
+                    connections[identity] = connection
+        else:
+            admitted = identity not in connections
+            if admitted:
+                connections[identity] = connection
+        if not admitted:
+            await ws.accept()
+            await ws.close(code=4409, reason="此身份已有聊天页面，请显式接管")
+            return
         if owner:
             app.state.connected = True
         await ws.accept()
@@ -926,15 +957,16 @@ def create_app(
                     with contextlib.suppress(Exception):
                         await runtime.stop()
                 finally:
-                    connections.pop(identity, None)
-                    if owner:
-                        app.state.connected = False
-                    else:
+                    if not owner:
                         runtime.store.close()
                     if connection["close"]:
                         code, reason = connection["close"]
                         with contextlib.suppress(Exception):
                             await ws.close(code=code, reason=reason)
+                    if connections.get(identity) is connection:
+                        connections.pop(identity)
+                        if owner:
+                            app.state.connected = False
                     connection["done"].set()
                     await share_status()
 

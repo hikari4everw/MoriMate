@@ -12,7 +12,7 @@ import './companion.css';
 import { ModelSettings } from './model-settings';
 import { MemoryPanel } from './memory-panel';
 import { initialPetChat, petChatReducer } from './pet-chat';
-import { modelAccess } from './protocol';
+import { modelAccess, ownerClosePolicy } from './protocol';
 
 const BASE = window.location.protocol === 'http:' && window.location.port !== '5173'
   ? window.location.origin : 'http://127.0.0.1:12393';
@@ -47,6 +47,8 @@ function Avatar() {
 function Companion({ session, onSessionExpired }: { session: Session; onSessionExpired: (reason: string) => void }) {
   const { mode, setMode, isDesktop } = useMode();
   const [connected, setConnected] = useState(false);
+  const [ownerConflict, setOwnerConflict] = useState(false);
+  const [takingOver, setTakingOver] = useState(false);
   const [status, setStatus] = useState<Status>({ observing: false, muted: false, proactive: true, intensity: 'natural', scene: 'daily', metrics: [] });
   const [history, setHistory] = useState<History[]>([]);
   const [memories, setMemories] = useState<Memory[]>([]);
@@ -158,7 +160,7 @@ function Companion({ session, onSessionExpired }: { session: Session; onSessionE
     const connect = () => {
       const ws = new WebSocket(`${BASE.replace('http', 'ws')}/client-ws`);
       socket.current = ws;
-      ws.onopen = () => { queue.resetSession(); setConnected(true); setError(''); };
+      ws.onopen = () => { queue.resetSession(); setConnected(true); setOwnerConflict(false); setError(''); };
       ws.onmessage = event => {
         if (socket.current !== ws) return;
         const data = JSON.parse(event.data);
@@ -204,7 +206,8 @@ function Companion({ session, onSessionExpired }: { session: Session; onSessionE
         setStatus(old => ({ ...old, observing: false }));
         if (disposed) return;
         if (!isOwner && [4401, 4403].includes(event.code)) { onSessionExpired(event.reason || '登录已失效，请重新输入访问密码。'); return; }
-        if (event.code === 4409 || event.code === 1008) { setError(event.reason || '已有聊天页面连接，请关闭原页面后点击重新连接。'); return; }
+        const policy = ownerClosePolicy(event.code);
+        if (!policy.retry) { setOwnerConflict(isOwner && policy.takeover); setError(event.reason || '已有主人页面连接，请显式接管。'); return; }
         reconnect = setTimeout(connect, 2500);
       };
     };
@@ -260,6 +263,19 @@ function Companion({ session, onSessionExpired }: { session: Session; onSessionE
     catch { setError('声音仍被浏览器阻止，请检查网站的声音播放权限。'); }
     finally { URL.revokeObjectURL(url); }
   };
+  const takeOver = async () => {
+    if (takingOver) return;
+    setTakingOver(true);
+    try {
+      const response = await fetch(`${BASE}/api/owner-takeover`, { method: 'POST' });
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.detail || '接管失败，请稍后重试');
+      }
+      setReconnectKey(key => key + 1);
+    } catch (reason) { setError(String(reason)); }
+    finally { setTakingOver(false); }
+  };
   const point = (event: React.PointerEvent<HTMLDivElement>): [number, number] => {
     const box = event.currentTarget.getBoundingClientRect();
     return [Math.max(0, Math.min(1, (event.clientX - box.left) / box.width)), Math.max(0, Math.min(1, (event.clientY - box.top) / box.height))];
@@ -276,7 +292,7 @@ function Companion({ session, onSessionExpired }: { session: Session; onSessionE
     if (mode === 'pet') dispatchPetChat({ type: 'key', key: event.key, composing: event.nativeEvent.isComposing });
   }}>
     <header><strong>Hiyori <small>{isOwner ? '本地陪伴' : `${session.guest?.label || '访客'} · 独立空间`}</small></strong><span className={connected ? 'online' : ''}>{connected ? busy ? waiting || '正在回应…' : '已连接' : '等待服务连接'}</span>
-      {!connected && <button onClick={() => setReconnectKey(key => key + 1)}>重新连接</button>}
+      {!connected && !ownerConflict && <button onClick={() => setReconnectKey(key => key + 1)}>重新连接</button>}
       {!isOwner && <button onClick={async () => { try { await fetch(`${BASE}/api/logout`, { method: 'POST' }); onSessionExpired('已退出，浏览器身份已保留。'); } catch { setError('服务不可用，暂时无法退出。'); } }}>退出</button>}
       {isDesktop && <button onClick={() => setMode(mode === 'pet' ? 'window' : 'pet')}>{mode === 'pet' ? '展开' : '桌宠'}</button>}</header>
     <section className="stage" role={mode === 'pet' ? 'button' : undefined} tabIndex={mode === 'pet' ? 0 : undefined} aria-label={mode === 'pet' ? '点击角色打开聊天，拖动可移动' : undefined}
@@ -349,6 +365,7 @@ function Companion({ session, onSessionExpired }: { session: Session; onSessionE
         <button disabled={!busy} onClick={stop}>停止回复／排队</button>
         {!audioReady && <button disabled={busy} onClick={() => void unlockAudio()}>启用声音</button>}
       </div>
+      {isOwner && ownerConflict && !connected && <button disabled={takingOver} onClick={() => void takeOver()}>{takingOver ? '正在接管…' : '接管本机聊天'}</button>}
       {error && <div role="alert" className="error" onClick={() => setError('')}>{error}</div>}
       <form onSubmit={e => { e.preventDefault(); submit(); }}><input ref={chatInput} aria-label="输入中文消息" value={input} maxLength={4000} onChange={e => setInput(e.target.value)} placeholder="想聊点什么？" /><button className="primary" disabled={!connected || modelUnavailable || !input.trim()}>发送</button></form>
       <footer>中文显示 · 日语发声 · {status.voice_label || '本地语音'}
