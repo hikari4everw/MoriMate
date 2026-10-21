@@ -85,3 +85,6 @@ Files: docs/macos-native-validation.md; fixture与回归测试；原生使用说
 - [ ] 最小联调修复；独立数据库+固定输入+本地Roxy，不调用付费API。
 - [ ] 全Python/Swift/Node测试、生产构建、node类型检查通过；renderer不新增基线错误；实机约30分钟并记录耗时/签名/未通过项。
 - [ ] 一次独立审查，重要问题RED→GREEN+完整回归；commit: test: validate native companion startup playback and shutdown
+
+## 执行期间用户修订（2026-10-21）
+用户要求透明空白鼠标穿透、点击其他窗口自动收回聊天，覆盖最初“透明空白暂不鼠标穿透”约束。实现及人工确认记录见 `docs/macos-native-validation.md`；中文输入法候选与物理多屏仍列为未验收，不以自动化替代。

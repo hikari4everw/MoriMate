@@ -47,7 +47,7 @@ export class LAppGlManager {
       return;
     }
 
-     gl = canvas.getContext("webgl2");
+     gl = canvas.getContext("webgl2", window.companionHost ? { alpha: true, preserveDrawingBuffer: true } : undefined);
 
      if (!gl) {
        // gl初期化失敗

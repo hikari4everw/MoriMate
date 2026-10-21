@@ -11,7 +11,8 @@ import { PersonaPanel, SharingPanel, type PanelInbox } from './sharing-panels';
 import './companion.css';
 import { ModelSettings } from './model-settings';
 import { MemoryPanel } from './memory-panel';
-import { initialPetChat, petChatReducer } from './pet-chat';
+import { initialPetChat, petChatReducer, watchPetChatEvents } from './pet-chat';
+import { installPetHitTest } from './pet-hit-test';
 import { modelAccess, ownerClosePolicy } from './protocol';
 
 const BASE = window.location.protocol === 'http:' && window.location.port !== '5173'
@@ -41,6 +42,10 @@ function Avatar() {
   const containerRef = useRef<HTMLDivElement>(null);
   const { canvasRef } = useLive2DResize({ containerRef, modelInfo });
   const { handlers } = useLive2DModel({ modelInfo, canvasRef });
+  useEffect(() => {
+    if (window.companionHost && canvasRef.current) return installPetHitTest(canvasRef.current);
+    return undefined;
+  }, [canvasRef]);
   return <div className="avatar" ref={containerRef} {...handlers}><canvas id="canvas" ref={canvasRef} /></div>;
 }
 
@@ -67,11 +72,7 @@ function Companion({ session, onSessionExpired }: { session: Session; onSessionE
   useEffect(() => {
     if (mode === 'pet' && petChat.open) chatInput.current?.focus();
   }, [mode, petChat.open]);
-  useEffect(() => {
-    const open = () => dispatchPetChat({ type: 'open' });
-    window.addEventListener('companion-open-chat', open);
-    return () => window.removeEventListener('companion-open-chat', open);
-  }, []);
+  useEffect(() => watchPetChatEvents(window, dispatchPetChat), []);
   const [subtitle, setSubtitle] = useState('一起聊会儿？');
   const [japanese, setJapanese] = useState('');
   const [error, setError] = useState('');
@@ -296,7 +297,7 @@ function Companion({ session, onSessionExpired }: { session: Session; onSessionE
       {!isOwner && <button onClick={async () => { try { await fetch(`${BASE}/api/logout`, { method: 'POST' }); onSessionExpired('已退出，浏览器身份已保留。'); } catch { setError('服务不可用，暂时无法退出。'); } }}>退出</button>}
       {isDesktop && <button onClick={() => setMode(mode === 'pet' ? 'window' : 'pet')}>{mode === 'pet' ? '展开' : '桌宠'}</button>}</header>
     <section className="stage" role={mode === 'pet' ? 'button' : undefined} tabIndex={mode === 'pet' ? 0 : undefined} aria-label={mode === 'pet' ? '点击角色打开聊天，拖动可移动' : undefined}
-      onClick={() => { if (mode === 'pet') dispatchPetChat({ type: 'open' }); }}
+      onClick={event => { if (mode === 'pet') dispatchPetChat({ type: 'surface-click', hit: !window.companionHost || window.__hiyoriHitTest?.(event.clientX, event.clientY) === true }); }}
       onKeyDown={event => { if (mode === 'pet' && ['Enter', ' '].includes(event.key) && event.target === event.currentTarget) { event.preventDefault(); dispatchPetChat({ type: 'open' }); } }}><Avatar /><div className="subtitle">{subtitle}<small>{japanese}</small></div></section>
     <section className="panel" hidden={mode === 'pet' && !petChat.open} aria-label="聊天面板">
       {mode === 'pet' && <div className="pet-chat-actions"><button onClick={() => dispatchPetChat({ type: 'close' })}>收起</button><button onClick={() => setMode('window')}>展开设置</button></div>}

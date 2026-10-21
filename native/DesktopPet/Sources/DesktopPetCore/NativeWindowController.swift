@@ -25,9 +25,14 @@ public final class NativeWindowController: NSWindowController, NSWindowDelegate,
     private let dragRegion = PetDragRegion()
     private var applyingLayout = false
     private var lastAppliedFrame: CGRect?
+    private let pointerLocation: () -> NSPoint
+    private var pointerTimer: Timer?
+    private var pointerQueryPending = false
 
-    public init(configuration: HostConfiguration, defaults: UserDefaults = .standard, loadImmediately: Bool = true) {
+    public init(configuration: HostConfiguration, defaults: UserDefaults = .standard, loadImmediately: Bool = true,
+                pointerLocation: @escaping () -> NSPoint = { NSEvent.mouseLocation }) {
         self.defaults = defaults
+        self.pointerLocation = pointerLocation
         placement = defaults.data(forKey: "Hiyori.WindowPlacement.v1").flatMap { try? JSONDecoder().decode(WindowPlacement.self, from: $0) } ?? WindowPlacement()
         bridge = NativeBridge(origin: configuration.backendURL)
         let preferences = WKWebViewConfiguration()
@@ -37,13 +42,14 @@ public final class NativeWindowController: NSWindowController, NSWindowDelegate,
         webView = CompanionWebView(frame: .zero, configuration: preferences)
         webView.underPageBackgroundColor = .clear
         let window = PetWindow(contentRect: NSRect(origin: .zero, size: HostMode.pet.defaultSize),
-                              styleMask: [.borderless, .resizable],
+                              styleMask: [.borderless],
                               backing: .buffered, defer: false)
         window.title = "Hiyori"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.hasShadow = false
         window.isOpaque = false
+        window.ignoresMouseEvents = true
         window.backgroundColor = .clear
         window.level = .floating
         window.contentView = webView
@@ -52,20 +58,31 @@ public final class NativeWindowController: NSWindowController, NSWindowDelegate,
         window.delegate = self
         webView.navigationDelegate = self
         preferences.userContentController.addScriptMessageHandler(WeakHostHandler(self), contentWorld: .page, name: "companion")
-        dragRegion.onTap = { [weak self] in
-            self?.webView.evaluateJavaScript("window.dispatchEvent(new Event('companion-open-chat'))", completionHandler: nil)
+        dragRegion.onTap = { [weak self] location in
+            guard let self else { return }
+            let point = self.webView.convert(location, from: nil)
+            let y = self.webView.isFlipped ? point.y : self.webView.bounds.height - point.y
+            self.webView.callAsyncJavaScript("window.dispatchEvent(new Event(window.__hiyoriHitTest?.(x,y) ? 'companion-toggle-chat' : 'companion-close-chat'))",
+                arguments: ["x": point.x, "y": y], in: nil, in: .page, completionHandler: nil)
         }
         webView.addSubview(dragRegion)
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         applyPlacement()
         backendURL = configuration.backendURL
         if loadImmediately { loadBackend() }
+        let timer = Timer(timeInterval: 0.04, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in await self?.refreshPointerRouting() }
+        }
+        pointerTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
+
+    deinit { pointerTimer?.invalidate() }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     public func loadBackend() {
-        if let backendURL { webView.load(URLRequest(url: backendURL)) }
+        if let backendURL { webView.load(URLRequest(url: backendURL, cachePolicy: .reloadIgnoringLocalCacheData)) }
     }
 
     public func show() {
@@ -79,9 +96,10 @@ public final class NativeWindowController: NSWindowController, NSWindowDelegate,
         rememberFrame()
         applyingLayout = true
         let state = bridge.setMode(mode)
-        window?.styleMask = mode == .pet ? [.borderless, .resizable] : [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView]
+        window?.styleMask = mode == .pet ? [.borderless] : [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView]
         window?.level = mode == .pet ? .floating : .normal
         window?.hasShadow = mode == .window
+        window?.ignoresMouseEvents = mode == .pet
         applyPlacement()
         applyingLayout = false
         publish(state)
@@ -124,6 +142,37 @@ public final class NativeWindowController: NSWindowController, NSWindowDelegate,
     @objc private func screensChanged() { applyPlacement() }
     public func windowDidMove(_ notification: Notification) { rememberFrame() }
     public func windowDidResize(_ notification: Notification) { updateDragRegion(); rememberFrame() }
+    public func windowDidResignKey(_ notification: Notification) {
+        guard bridge.state.mode == .pet else { return }
+        webView.evaluateJavaScript("window.dispatchEvent(new Event('companion-close-chat'))", completionHandler: nil)
+    }
+
+    // Sampling mouseLocation needs no global event monitor or input-monitoring permission.
+    func refreshPointerRouting() async {
+        guard let window, window.isVisible else { return }
+        guard bridge.state.mode == .pet else { window.ignoresMouseEvents = false; return }
+        guard !pointerQueryPending, NSEvent.pressedMouseButtons == 0 else { return }
+        let location = pointerLocation()
+        guard window.frame.contains(location), let document = activeDocument else {
+            window.ignoresMouseEvents = true
+            return
+        }
+        let point = webView.convert(window.convertPoint(fromScreen: location), from: nil)
+        let y = webView.isFlipped ? point.y : webView.bounds.height - point.y
+        let generation = bridge.generation, revision = bridge.state.revision
+        pointerQueryPending = true
+        defer { pointerQueryPending = false }
+        let hit = try? await webView.callAsyncJavaScript("""
+            if (window.__hiyoriDocumentID !== documentID) return false;
+            return (await window.__hiyoriHitTest?.(x, y)) === true;
+            """, arguments: ["documentID": document, "x": point.x, "y": y], in: nil, contentWorld: .page)
+        guard bridge.state.mode == .pet, bridge.state.revision == revision,
+              bridge.generation == generation, activeDocument == document,
+              NSEvent.pressedMouseButtons == 0 else { return }
+        let current = pointerLocation()
+        guard hypot(current.x - location.x, current.y - location.y) <= 2 else { return }
+        window.ignoresMouseEvents = hit as? Bool != true
+    }
 
     private func publish(_ state: HostState) {
         guard let activeDocument,
@@ -162,6 +211,7 @@ public final class NativeWindowController: NSWindowController, NSWindowDelegate,
         activeNavigation = navigation
         activeDocument = nil
         bridge.invalidate()
+        if bridge.state.mode == .pet { window?.ignoresMouseEvents = true }
     }
 
     public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
@@ -216,13 +266,13 @@ private final class PetWindow: NSWindow {
 
 @MainActor
 private final class PetDragRegion: NSView {
-    var onTap: (() -> Void)?
+    var onTap: ((NSPoint) -> Void)?
     override var isOpaque: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) {
         let start = NSEvent.mouseLocation
         window?.performDrag(with: event)
         let end = NSEvent.mouseLocation
-        if hypot(end.x - start.x, end.y - start.y) < 4 { onTap?() }
+        if hypot(end.x - start.x, end.y - start.y) < 4 { onTap?(event.locationInWindow) }
     }
 }
