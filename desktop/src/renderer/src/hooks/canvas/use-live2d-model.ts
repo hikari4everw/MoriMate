@@ -110,6 +110,7 @@ export const useLive2DModel = ({
   // ---
 
   useEffect(() => {
+    let restartTimer: ReturnType<typeof setTimeout> | undefined;
     const currentUrl = modelInfo?.url;
     const sdkScale = (window as any).LAppDefine?.CurrentKScale;
     const modelScale = modelInfo?.kScale !== undefined ? Number(modelInfo.kScale) : undefined;
@@ -127,7 +128,7 @@ export const useLive2DModel = ({
         if (baseUrl && modelDir) {
           updateModelConfig(baseUrl, modelDir, modelFileName, Number(modelInfo.kScale));
 
-          setTimeout(() => {
+          restartTimer = setTimeout(() => {
             if ((window as any).LAppLive2DManager?.releaseInstance) {
               (window as any).LAppLive2DManager.releaseInstance();
             }
@@ -138,6 +139,7 @@ export const useLive2DModel = ({
         console.error('Error processing model URL:', error);
       }
     }
+    return () => { clearTimeout(restartTimer); prevModelUrlRef.current = null; };
   }, [modelInfo?.url, modelInfo?.kScale]);
 
   const getModelPosition = useCallback(() => {
@@ -362,7 +364,7 @@ export const useLive2DModel = ({
       if (timeElapsed < TAP_DURATION_THRESHOLD_MS && distanceMoved < DRAG_DISTANCE_THRESHOLD_PX) {
         const allowTapMotion = modelInfo?.pointerInteractive !== false;
 
-        if (allowTapMotion && modelInfo?.tapMotions) {
+        if (allowTapMotion && (modelInfo?.tapMotions || (window as any).companionAvatarTouch)) {
           // Use mouse down position for hit testing
           const canvas = canvasRef.current;
           const rect = canvas.getBoundingClientRect();
@@ -374,7 +376,8 @@ export const useLive2DModel = ({
 
           const hitAreaName = model.anyhitTest(modelX, modelY);
           // Trigger tap motion using the specific hit area name or null for general body tap
-          model.startTapMotion(hitAreaName, modelInfo.tapMotions);
+          if ((window as any).companionAvatarTouch) (window as any).companionAvatarTouch(modelX, modelY);
+          else model.startTapMotion(hitAreaName, modelInfo.tapMotions);
         }
       }
       // --- End Tap Motion Logic ---

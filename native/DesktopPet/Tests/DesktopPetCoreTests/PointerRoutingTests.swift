@@ -30,6 +30,20 @@ final class PointerRoutingTests: XCTestCase {
             let view = controller.webView
             return window.convertPoint(toScreen: view.convert(NSPoint(x: x, y: view.isFlipped ? y : view.bounds.height - y), to: nil))
         }
+        _ = try await controller.webView.callAsyncJavaScript("""
+            window.addEventListener('companion-pointer', event => window.lastPointer = event.detail);
+            await window.companionHost.trackPointer(true);
+            """, arguments: [:], in: nil, contentWorld: .page)
+        pointer = screen(-25, 150)
+        var outsideX: Double?
+        for _ in 0..<30 {
+            await controller.refreshPointerRouting()
+            outsideX = try await controller.webView.evaluateJavaScript("window.lastPointer?.x ?? null") as? Double
+            if outsideX == -25 { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(outsideX, -25)
+        XCTAssertTrue(window.ignoresMouseEvents)
         pointer = screen(10, 10)
         await controller.refreshPointerRouting()
         XCTAssertTrue(window.ignoresMouseEvents)

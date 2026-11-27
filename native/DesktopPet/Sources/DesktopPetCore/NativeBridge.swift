@@ -53,7 +53,7 @@ public struct NativeBridge {
                                 mainFrame: Bool, document: String) throws -> HostState {
         guard acceptingDocument, mainFrame, trusts(source), self.document == document else { throw BridgeError.untrusted }
         switch command {
-        case "ready", "hide": return state
+        case "ready", "hide", "trackPointer", "stopPointer": return state
         case "setMode":
             guard let mode, let parsed = HostMode(rawValue: mode) else { throw BridgeError.invalidMode }
             guard revision == state.revision else { throw BridgeError.staleRevision }
@@ -94,6 +94,7 @@ let hostBootstrap = #"""
     version: 1,
     ready: () => request('ready'),
     setMode: async mode => { if (!state) await request('ready'); return request('setMode', mode); },
+    trackPointer: active => request(active ? 'trackPointer' : 'stopPointer'),
     hide: async () => { await request('hide'); },
     subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); }
   })});

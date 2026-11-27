@@ -1,0 +1,142 @@
+{
+  "actions": [
+    {
+      "id": "Idle",
+      "label": "轻柔待机",
+      "group": "Idle",
+      "file": "motions/Idle.motion3.json",
+      "duration": 6,
+      "loop": true,
+      "hold": {},
+      "parameterIds": [
+        "ParamAngleX",
+        "ParamAngleY",
+        "ParamAngleZ"
+      ]
+    },
+    {
+      "id": "HeadTouch",
+      "label": "摸头",
+      "group": "HeadTouch",
+      "file": "motions/HeadTouch.motion3.json",
+      "duration": 2,
+      "loop": false,
+      "hold": {},
+      "parameterIds": [
+        "ParamEyeLOpen",
+        "ParamEyeROpen",
+        "ParamEyeLSmile",
+        "ParamEyeRSmile",
+        "ParamMouthForm",
+        "ParamAngleZ"
+      ]
+    },
+    {
+      "id": "HandTouch",
+      "label": "碰手",
+      "group": "HandTouch",
+      "file": "motions/HandTouch.motion3.json",
+      "duration": 2.4,
+      "loop": false,
+      "hold": {},
+      "parameterIds": [
+        "ParamAngleY",
+        "ParamAngleX",
+        "ParamCheek",
+        "ParamMouthForm"
+      ]
+    }
+  ],
+  "expressions": [
+    {
+      "id": "blush",
+      "label": "脸红",
+      "group": "face",
+      "parameters": {
+        "ParamCheek": 1
+      }
+    },
+    {
+      "id": "smile",
+      "label": "睁眼微笑",
+      "group": "face",
+      "parameters": {
+        "ParamMouthForm": 1
+      }
+    },
+    {
+      "id": "smile-blush",
+      "label": "睁眼微笑＋脸红",
+      "group": "face",
+      "parameters": {
+        "ParamMouthForm": 1,
+        "ParamCheek": 1
+      }
+    },
+    {
+      "id": "closed-smile",
+      "label": "闭眼笑",
+      "group": "face",
+      "parameters": {
+        "ParamMouthForm": 1,
+        "ParamEyeLOpen": 0,
+        "ParamEyeROpen": 0,
+        "ParamEyeLSmile": 1,
+        "ParamEyeRSmile": 1
+      }
+    },
+    {
+      "id": "closed-smile-blush",
+      "label": "闭眼笑＋脸红",
+      "group": "face",
+      "parameters": {
+        "ParamMouthForm": 1,
+        "ParamEyeLOpen": 0,
+        "ParamEyeROpen": 0,
+        "ParamEyeLSmile": 1,
+        "ParamEyeRSmile": 1,
+        "ParamCheek": 1
+      }
+    }
+  ],
+  "appearances": [],
+  "poses": [
+    {
+      "id": "crossed",
+      "label": "交叠双手",
+      "group": "body",
+      "parameters": {
+        "ParamPose": 0
+      }
+    },
+    {
+      "id": "separated",
+      "label": "双臂分开",
+      "group": "body",
+      "parameters": {
+        "ParamPose": 1
+      }
+    }
+  ],
+  "hitAreas": {
+    "Head": [
+      "ArtMesh64",
+      "ArtMesh63",
+      "ArtMesh36",
+      "ArtMesh35",
+      "ArtMesh34",
+      "ArtMesh33"
+    ],
+    "Hands": [
+      "ArtMesh",
+      "ArtMesh2",
+      "PoseArmL",
+      "PoseArmR"
+    ]
+  },
+  "angleIds": [
+    "ParamAngleX",
+    "ParamAngleY",
+    "ParamAngleZ"
+  ]
+}

@@ -49,6 +49,7 @@ export class LAppLive2DManager {
    */
   public static releaseInstance(): void {
     if (s_instance != null) {
+      s_instance.releaseAllModel();
       s_instance = void 0;
     }
 

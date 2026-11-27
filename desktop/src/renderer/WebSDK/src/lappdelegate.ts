@@ -165,13 +165,17 @@ export class LAppDelegate {
    * 実行処理。
    * 执行处理。
    */
+  private _running = false;
   public run(): void {
+    if (this._running) return;
+    this._running = true;
     // メインループ
     // 主循环
     const loop = (): void => {
       // インスタンスの有無の確認
       // 检查实例是否存在
-      if (s_instance == null) {
+      if (s_instance !== this) {
+        this._running = false;
         return;
       }
 

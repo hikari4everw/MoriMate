@@ -3,6 +3,7 @@ export interface CompanionHost {
   version: 1;
   ready(): Promise<HostState>;
   setMode(mode: HostState['mode']): Promise<HostState>;
+  trackPointer?(active: boolean): Promise<void>;
   hide(): Promise<void>;
   subscribe(handler: (state: HostState) => void): () => void;
 }

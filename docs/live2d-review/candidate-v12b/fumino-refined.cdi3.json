@@ -1,0 +1,234 @@
+{
+	"Version": 3,
+	"Parameters": [
+		{
+			"Id": "ParamAngleX",
+			"GroupId": "",
+			"Name": "角度 X"
+		},
+		{
+			"Id": "ParamAngleY",
+			"GroupId": "",
+			"Name": "角度 Y"
+		},
+		{
+			"Id": "ParamAngleZ",
+			"GroupId": "",
+			"Name": "角度 Z"
+		},
+		{
+			"Id": "ParamEyeLOpen",
+			"GroupId": "",
+			"Name": "左眼 开闭"
+		},
+		{
+			"Id": "ParamEyeROpen",
+			"GroupId": "",
+			"Name": "右眼 开闭"
+		},
+		{
+			"Id": "ParamEyeBallX",
+			"GroupId": "",
+			"Name": "眼珠 X"
+		},
+		{
+			"Id": "ParamEyeBallY",
+			"GroupId": "",
+			"Name": "眼珠 Y"
+		},
+		{
+			"Id": "ParamMouthOpenY",
+			"GroupId": "",
+			"Name": "嘴 开闭"
+		},
+		{
+			"Id": "ParamMouthForm",
+			"GroupId": "",
+			"Name": "嘴 变形"
+		},
+		{
+			"Id": "ParamBodyAngleX",
+			"GroupId": "",
+			"Name": "身体旋转 X"
+		},
+		{
+			"Id": "ParamBreath",
+			"GroupId": "",
+			"Name": "呼吸"
+		},
+		{
+			"Id": "ParamEyeLSmile",
+			"GroupId": "",
+			"Name": "左眼 微笑"
+		},
+		{
+			"Id": "ParamEyeRSmile",
+			"GroupId": "",
+			"Name": "右眼 微笑"
+		},
+		{
+			"Id": "ParamBrowLY",
+			"GroupId": "",
+			"Name": "左眉 上下"
+		},
+		{
+			"Id": "ParamBrowRY",
+			"GroupId": "",
+			"Name": "右眉 上下"
+		},
+		{
+			"Id": "ParamBrowLForm",
+			"GroupId": "",
+			"Name": "左眉 変形"
+		},
+		{
+			"Id": "ParamBrowRForm",
+			"GroupId": "",
+			"Name": "右眉 変形"
+		},
+		{
+			"Id": "ParamCheek",
+			"GroupId": "",
+			"Name": "脸颊泛红"
+		},
+		{
+			"Id": "ParamHandTouch",
+			"GroupId": "",
+			"Name": "ParamHandTouch"
+		},
+		{
+			"Id": "ParamHairFront",
+			"GroupId": "",
+			"Name": "摇动 前发"
+		},
+		{
+			"Id": "ParamHairBack",
+			"GroupId": "",
+			"Name": "摇动 后发"
+		},
+		{
+			"Id": "ParamHairSide",
+			"GroupId": "",
+			"Name": "摇动 侧发"
+		},
+		{
+			"Id": "ParamBraidSwing",
+			"GroupId": "",
+			"Name": "ParamBraidSwing"
+		},
+		{
+			"Id": "ParamRibbonSwing",
+			"GroupId": "",
+			"Name": "ParamRibbonSwing"
+		},
+		{
+			"Id": "ParamSleeveSwing",
+			"GroupId": "",
+			"Name": "ParamSleeveSwing"
+		},
+		{
+			"Id": "ParamPose",
+			"GroupId": "",
+			"Name": "双姿态"
+		}
+	],
+	"ParameterGroups": [],
+	"Parts": [
+		{
+			"Id": "Part24",
+			"Name": "pose.psd"
+		},
+		{
+			"Id": "Part23",
+			"Name": "expressions.psd"
+		},
+		{
+			"Id": "Part",
+			"Name": "21交叠双手"
+		},
+		{
+			"Id": "Part2",
+			"Name": "22原作遮挡接缝细节"
+		},
+		{
+			"Id": "Part3",
+			"Name": "18右发带"
+		},
+		{
+			"Id": "Part4",
+			"Name": "17左发带"
+		},
+		{
+			"Id": "Part5",
+			"Name": "16发辫"
+		},
+		{
+			"Id": "Part6",
+			"Name": "15前发"
+		},
+		{
+			"Id": "Part7",
+			"Name": "14侧发"
+		},
+		{
+			"Id": "Part8",
+			"Name": "13眉毛"
+		},
+		{
+			"Id": "Part9",
+			"Name": "12画面右眼"
+		},
+		{
+			"Id": "Part10",
+			"Name": "11画面左眼"
+		},
+		{
+			"Id": "Part11",
+			"Name": "10脸颊"
+		},
+		{
+			"Id": "Part12",
+			"Name": "09嘴部"
+		},
+		{
+			"Id": "Part13",
+			"Name": "06脸部"
+		},
+		{
+			"Id": "Part14",
+			"Name": "08画面右耳"
+		},
+		{
+			"Id": "Part15",
+			"Name": "07画面左耳"
+		},
+		{
+			"Id": "Part16",
+			"Name": "04画面右袖"
+		},
+		{
+			"Id": "Part17",
+			"Name": "03画面左袖"
+		},
+		{
+			"Id": "Part18",
+			"Name": "20画面右臂"
+		},
+		{
+			"Id": "Part19",
+			"Name": "19画面左臂"
+		},
+		{
+			"Id": "Part20",
+			"Name": "02躯干"
+		},
+		{
+			"Id": "Part21",
+			"Name": "05颈肩"
+		},
+		{
+			"Id": "Part22",
+			"Name": "01后发"
+		}
+	]
+}

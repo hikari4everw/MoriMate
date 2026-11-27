@@ -5,6 +5,10 @@ import { useLive2DModel } from '../hooks/canvas/use-live2d-model';
 import { useLive2DResize } from '../hooks/canvas/use-live2d-resize';
 import { LAppWavFileHandler } from '../../WebSDK/src/lappwavfilehandler';
 import { audioManager } from '../utils/audio-manager';
+import { AvatarPanel, useAvatar } from './avatar-panel';
+import { viewportMapping, type Point } from './fumino-gaze';
+import { applyChatExpression } from './avatar-runtime';
+import type { ModelInfo } from '../context/live2d-config-context';
 import { TurnPlayer } from './turn-player';
 import { AccessGate, type Session } from './access-gate';
 import { PersonaPanel, SharingPanel, type PanelInbox } from './sharing-panels';
@@ -17,8 +21,6 @@ import { modelAccess, ownerClosePolicy } from './protocol';
 
 const BASE = window.location.protocol === 'http:' && window.location.port !== '5173'
   ? window.location.origin : 'http://127.0.0.1:12393';
-const modelInfo = { url: `${BASE}/live2d-models/Hiyori/Hiyori.model3.json`, kScale: 1,
-  initialXshift: 0, initialYshift: 0, emotionMap: {}, pointerInteractive: true, scrollToResize: true };
 type Region = [number, number, number, number];
 type History = { id: number; kind: string; text: string };
 type Memory = { id: number; kind: string; text: string; evidence: string; origin: string };
@@ -38,7 +40,7 @@ type Status = { cloud?: boolean; cloud_provider?: string; cloud_model?: string; 
   voice_tone_mode?: 'fixed' | 'auto'; fixed_voice_tone?: string; voice_tone_confirmed?: boolean;
   supports_vision?: boolean; metrics: TurnTiming[]; summary?: { text: string } };
 
-function Avatar() {
+function Avatar({modelInfo}: {modelInfo: ModelInfo}) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { canvasRef } = useLive2DResize({ containerRef, modelInfo });
   const { handlers } = useLive2DModel({ modelInfo, canvasRef });
@@ -81,6 +83,7 @@ function Companion({ session, onSessionExpired }: { session: Session; onSessionE
   const [configPending, setConfigPending] = useState(false);
   const [voicePending, setVoicePending] = useState(false);
   const [tab, setTab] = useState('chat');
+  const avatar = useAvatar(BASE, tab === 'avatar' && mode === 'window');
   const [panelMessages, setPanelMessages] = useState<PanelInbox>({});
   const [reconnectKey, setReconnectKey] = useState(0);
   const [audioReady, setAudioReady] = useState(false);
@@ -99,6 +102,49 @@ function Companion({ session, onSessionExpired }: { session: Session; onSessionE
     else setError('本地服务未连接，请运行启动脚本。');
   }, []);
 
+  const screenPointer = useRef<((point: Point) => void) | null>(null);
+  useEffect(() => {
+    const runtime = avatar.runtime.current;
+    if (!avatar.ready || avatar.id !== 'fumino' || !runtime) return;
+    const host = window.companionHost;
+    let mapping = viewportMapping(window);
+    const resize = () => { mapping = viewportMapping(window); };
+    const move = (event: PointerEvent) => {
+      if (event.pointerType !== 'mouse') return;
+      mapping = viewportMapping(window, event);
+      runtime.setPointer({ x: event.clientX, y: event.clientY });
+    };
+    const leave = () => runtime.setPointer(null);
+    const native = (event: Event) => runtime.setPointer((event as CustomEvent<Point>).detail);
+    const subscription = () => {
+      if (document.hidden) leave();
+      if (host) void host.trackPointer?.(true).catch(() => {});
+      else if (connected && isOwner && socket.current?.readyState === WebSocket.OPEN)
+        send({ type: 'cursor-subscribe', enabled: !document.hidden });
+    };
+    screenPointer.current = point => {
+      if (!document.hidden) runtime.setPointer(mapping(point, window));
+    };
+    window.addEventListener('pointermove', move);
+    document.addEventListener('pointerleave', leave);
+    window.addEventListener('companion-pointer', native);
+    window.addEventListener('resize', resize);
+    document.addEventListener('visibilitychange', subscription);
+    subscription();
+    return () => {
+      screenPointer.current = null;
+      window.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerleave', leave);
+      window.removeEventListener('companion-pointer', native);
+      window.removeEventListener('resize', resize);
+      document.removeEventListener('visibilitychange', subscription);
+      if (host) void host.trackPointer?.(false).catch(() => {});
+      else if (connected && isOwner && socket.current?.readyState === WebSocket.OPEN)
+        send({ type: 'cursor-subscribe', enabled: false });
+      leave();
+    };
+  }, [avatar.id, avatar.ready, avatar.runtime, connected, isOwner, send]);
+
   useEffect(() => {
     let disposed = false;
     let reconnect: ReturnType<typeof setTimeout>;
@@ -111,16 +157,14 @@ function Companion({ session, onSessionExpired }: { session: Session; onSessionE
       audioManager.stopCurrentAudioAndLipSync();
       finishAudio?.();
       finishAudio = null;
-      const model = (window as any).getLive2DManager?.()?.getModel(0);
-      model?._motionManager?.stopAllMotions();
-      model?.setExpression?.('neutral');
+      applyChatExpression('neutral');
     };
     const queue = new TurnPlayer<AudioPacket>(async (packet, current) => {
       if (!current() || (packet.expires_at_ms && Date.now() >= packet.expires_at_ms)) return;
       setSubtitle(packet.display_text.text);
       setJapanese(packet.tts_text);
       const model = (window as any).getLive2DManager?.()?.getModel(0);
-      model?.setExpression?.(packet.actions?.expressions?.[0] || 'neutral');
+      applyChatExpression(packet.actions?.expressions?.[0] || 'neutral');
       if (!packet.audio || silent.current || muted.current) { clearWait(); return; }
       const url = `data:audio/wav;base64,${packet.audio}`;
       // A private WAV decoder per sentence prevents late loads from reviving canceled lip motion.
@@ -165,6 +209,7 @@ function Companion({ session, onSessionExpired }: { session: Session; onSessionE
       ws.onmessage = event => {
         if (socket.current !== ws) return;
         const data = JSON.parse(event.data);
+        if (data.type === 'cursor-position') { screenPointer.current?.(data); return; }
         if (['persona', 'sharing-status', 'sharing-result', 'guests-list', 'guest-history', 'guest-memories', 'cloud-connections', 'cloud-usage', 'cloud-test-result', 'cloud-test-status', 'context-trace', 'memory-history', 'memory-archive', 'error'].includes(data.type)) setPanelMessages(previous => ({ ...previous, [data.type]: data }));
         if (data.type === 'memory-invalidated') setPanelMessages(previous => { const next = { ...previous }; delete next['context-trace']; return next; });
         if (data.type === 'status') { setStatus(data); setConfigPending(false); setVoicePending(false); muted.current = data.muted; }
@@ -298,7 +343,7 @@ function Companion({ session, onSessionExpired }: { session: Session; onSessionE
       {isDesktop && <button onClick={() => setMode(mode === 'pet' ? 'window' : 'pet')}>{mode === 'pet' ? '展开' : '桌宠'}</button>}</header>
     <section className="stage" role={mode === 'pet' ? 'button' : undefined} tabIndex={mode === 'pet' ? 0 : undefined} aria-label={mode === 'pet' ? '点击角色打开聊天，拖动可移动' : undefined}
       onClick={event => { if (mode === 'pet') dispatchPetChat({ type: 'surface-click', hit: !window.companionHost || window.__hiyoriHitTest?.(event.clientX, event.clientY) === true }); }}
-      onKeyDown={event => { if (mode === 'pet' && ['Enter', ' '].includes(event.key) && event.target === event.currentTarget) { event.preventDefault(); dispatchPetChat({ type: 'open' }); } }}><Avatar /><div className="subtitle">{subtitle}<small>{japanese}</small></div></section>
+      onKeyDown={event => { if (mode === 'pet' && ['Enter', ' '].includes(event.key) && event.target === event.currentTarget) { event.preventDefault(); dispatchPetChat({ type: 'open' }); } }}><Avatar modelInfo={avatar.modelInfo} /><div className="subtitle">{subtitle}<small>{japanese}</small></div></section>
     <section className="panel" hidden={mode === 'pet' && !petChat.open} aria-label="聊天面板">
       {mode === 'pet' && <div className="pet-chat-actions"><button onClick={() => dispatchPetChat({ type: 'close' })}>收起</button><button onClick={() => setMode('window')}>展开设置</button></div>}
       <details className="shared-config"><summary>模型与声音设置 · 修改影响所有在线用户</summary>
@@ -333,7 +378,8 @@ function Companion({ session, onSessionExpired }: { session: Session; onSessionE
       </div>
       {status.changed_by && <small role="status">最近由{status.changed_by}调整共享配置</small>}
       </details>
-      <nav>{[['chat', '聊天'], ...(canObserve ? [['observe', '观察']] : []), ['memory', '记忆'], ['persona', '人格'], ...(isOwner ? [['sharing', '共享'], ['models', '云模型']] : [])].map(([key, label]) => <button key={key} className={tab === key ? 'selected' : ''} onClick={() => setTab(key)}>{label}</button>)}</nav>
+      <nav>{[['chat', '聊天'], ['avatar', '形象与动作'], ...(canObserve ? [['observe', '观察']] : []), ['memory', '记忆'], ['persona', '人格'], ...(isOwner ? [['sharing', '共享'], ['models', '云模型']] : [])].map(([key, label]) => <button key={key} className={tab === key ? 'selected' : ''} onClick={() => setTab(key)}>{label}</button>)}</nav>
+      {tab === 'avatar' && <AvatarPanel avatar={avatar} />}
       {tab === 'models' && isOwner && <ModelSettings send={send} messages={panelMessages} connected={connected} switching={switching} />}
       {status.cloud && <small role="status">云端：{status.cloud_provider} / {status.cloud_model} · {isOwner ? '文字上下文与后台整理会外发，截图另行授权' : status.cloud_guests_allowed ? '主人已授权，此聊天及相关记忆会发送至该云服务' : '主人尚未授权访客使用'}</small>}
       {tab === 'persona' && <PersonaPanel send={send} messages={panelMessages} connected={connected} />}

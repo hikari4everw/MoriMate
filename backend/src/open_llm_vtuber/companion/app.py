@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
+from .cursor import cursor_location
 from .capture import WindowCapture
 from .guest_server import LanSharing
 from .memory import MemoryStore
@@ -579,6 +580,27 @@ def create_app(
 
             capture_task = asyncio.create_task(run())
 
+        pointer_task = None
+
+        async def stream_pointer():
+            try:
+                while True:
+                    position = cursor_location()
+                    if position is None:
+                        return
+                    await send({"type": "cursor-position", "x": position[0], "y": position[1]})
+                    await asyncio.sleep(0.05)
+            except (WebSocketDisconnect, RuntimeError, OSError):
+                return
+
+        async def stop_pointer():
+            nonlocal pointer_task
+            if pointer_task is not None:
+                pointer_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await pointer_task
+                pointer_task = None
+
         maintenance_task = asyncio.create_task(maintenance_loop())
         connection.update(
             send=send,
@@ -605,6 +627,13 @@ def create_app(
                         ):
                             raise ValueError("没有权限执行此操作")
                         app.state.sharing.registry.touch(identity)
+                    if kind == "cursor-subscribe":
+                        if data.get("enabled") is True:
+                            if pointer_task is None or pointer_task.done():
+                                pointer_task = asyncio.create_task(stream_pointer())
+                        else:
+                            await stop_pointer()
+                        continue
                     if kind in {"text-input", "look"} and not router.allowed(identity):
                         raise RuntimeError("主人尚未授权访客使用当前云模型")
                     if kind in {"text-input", "look"} and not model_ready():
@@ -951,6 +980,7 @@ def create_app(
                 try:
                     if owner:
                         await router.cancel_test()
+                    await stop_pointer()
                     await cancel_capture()
                     await stop_observing()
                     maintenance_task.cancel()

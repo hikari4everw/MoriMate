@@ -27,6 +27,8 @@ public final class NativeWindowController: NSWindowController, NSWindowDelegate,
     private var lastAppliedFrame: CGRect?
     private let pointerLocation: () -> NSPoint
     private var pointerTimer: Timer?
+    private var trackingPointer = false
+    private var gazePending = false
     private var pointerQueryPending = false
 
     public init(configuration: HostConfiguration, defaults: UserDefaults = .standard, loadImmediately: Bool = true,
@@ -150,6 +152,16 @@ public final class NativeWindowController: NSWindowController, NSWindowDelegate,
     // Sampling mouseLocation needs no global event monitor or input-monitoring permission.
     func refreshPointerRouting() async {
         guard let window, window.isVisible else { return }
+        if trackingPointer, !gazePending, let document = activeDocument {
+            let point = webView.convert(window.convertPoint(fromScreen: pointerLocation()), from: nil)
+            let y = webView.isFlipped ? point.y : webView.bounds.height - point.y
+            gazePending = true
+            webView.callAsyncJavaScript("""
+                if (window.__hiyoriDocumentID === doc)
+                    window.dispatchEvent(new CustomEvent('companion-pointer', {detail: {x, y}}));
+                """, arguments: ["doc": document, "x": point.x / webView.pageZoom, "y": y / webView.pageZoom],
+                in: nil, in: .page) { [weak self] _ in self?.gazePending = false }
+        }
         guard bridge.state.mode == .pet else { window.ignoresMouseEvents = false; return }
         guard !pointerQueryPending, NSEvent.pressedMouseButtons == 0 else { return }
         let location = pointerLocation()
@@ -201,6 +213,7 @@ public final class NativeWindowController: NSWindowController, NSWindowDelegate,
                 let state = try validated.handle(command: command, mode: body["mode"] as? String,
                     revision: body["revision"] as? Int, source: source, mainFrame: true, document: document)
                 if command == "setMode" { _ = self.setMode(state.mode) }
+                if command == "trackPointer" || command == "stopPointer" { self.trackingPointer = command == "trackPointer" }
                 if command == "hide" { self.window?.orderOut(nil) }
                 reply(state.json, nil)
             } catch { reply(nil, String(describing: error)) }
@@ -209,6 +222,7 @@ public final class NativeWindowController: NSWindowController, NSWindowDelegate,
 
     public func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         activeNavigation = navigation
+        trackingPointer = false
         activeDocument = nil
         bridge.invalidate()
         if bridge.state.mode == .pet { window?.ignoresMouseEvents = true }

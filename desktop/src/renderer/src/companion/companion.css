@@ -59,3 +59,9 @@ html, body, #root { width:100%;height:100%;margin:0;overflow:hidden;background:t
 .pet .shared-config { display:none; }
 .pet-chat-actions { display:flex;justify-content:flex-end;gap:6px; }
 .pet .pet-chat-actions button { font-size:11px;padding:4px 8px; }
+
+.avatar-panel fieldset { border: 0; padding: 0; min-width: 0; }
+.avatar-panel h3 { font-size: 14px; margin: 14px 0 7px; }
+.avatar-buttons { display: flex; gap: 6px; flex-wrap: wrap; }
+.avatar-buttons button[aria-pressed="true"] { background: #425b74; color: white; }
+.avatar-panel small { display: block; margin: 8px 0; }

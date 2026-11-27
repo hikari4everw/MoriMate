@@ -44,6 +44,7 @@ import { LAppPal } from "./lapppal";
 import { TextureInfo } from "./lapptexturemanager";
 import { LAppWavFileHandler } from "./lappwavfilehandler";
 import { CubismMoc } from "@framework/model/cubismmoc";
+import { maskBufferCount } from "./renderer-mask-budget";
 
 enum LoadStep {
   LoadAssets,
@@ -81,10 +82,32 @@ export class LAppModel extends CubismUserModel {
    * @param dir
    * @param fileName
    */
+  private _assetAbort = new AbortController();
+  public presentationUpdate: ((model: LAppModel) => void) | null = null;
+  public presentationError = '';
+  public get presentationReady(): boolean { return this._state === LoadStep.CompleteSetup; }
+  private async fetchAsset(url: string): Promise<Response> {
+    try {
+      const response = await fetch(url, { signal: this._assetAbort.signal, cache: 'no-store' });
+      if (!response.ok) throw new Error(`${response.status}: ${url}`);
+      const data = await response.arrayBuffer();
+      if (this._assetAbort.signal.aborted) throw new DOMException('Released model', 'AbortError');
+      return new Response(data);
+    } catch (error) {
+      if (!this._assetAbort.signal.aborted) this.presentationError = String(error);
+      throw error;
+    }
+  }
+  public release(): void {
+    this._assetAbort.abort();
+    this.presentationUpdate = null;
+    super.release();
+  }
+
   public loadAssets(dir: string, fileName: string): void {
     this._modelHomeDir = dir;
 
-    fetch(`${this._modelHomeDir}${fileName}`)
+    this.fetchAsset(`${this._modelHomeDir}${fileName}`)
       .then((response) => response.arrayBuffer())
       .then((arrayBuffer) => {
         const setting: ICubismModelSetting = new CubismModelSettingJson(
@@ -124,7 +147,7 @@ export class LAppModel extends CubismUserModel {
     if (this._modelSetting.getModelFileName() != "") {
       const modelFileName = this._modelSetting.getModelFileName();
 
-      fetch(`${this._modelHomeDir}${modelFileName}`)
+      this.fetchAsset(`${this._modelHomeDir}${modelFileName}`)
         .then((response) => {
           if (response.ok) {
             return response.arrayBuffer();
@@ -158,7 +181,7 @@ export class LAppModel extends CubismUserModel {
           const expressionFileName =
             this._modelSetting.getExpressionFileName(i);
 
-          fetch(`${this._modelHomeDir}${expressionFileName}`)
+          this.fetchAsset(`${this._modelHomeDir}${expressionFileName}`)
             .then((response) => {
               if (response.ok) {
                 return response.arrayBuffer();
@@ -210,7 +233,7 @@ export class LAppModel extends CubismUserModel {
       if (this._modelSetting.getPhysicsFileName() != "") {
         const physicsFileName = this._modelSetting.getPhysicsFileName();
 
-        fetch(`${this._modelHomeDir}${physicsFileName}`)
+        this.fetchAsset(`${this._modelHomeDir}${physicsFileName}`)
           .then((response) => {
             if (response.ok) {
               return response.arrayBuffer();
@@ -243,7 +266,7 @@ export class LAppModel extends CubismUserModel {
       if (this._modelSetting.getPoseFileName() != "") {
         const poseFileName = this._modelSetting.getPoseFileName();
 
-        fetch(`${this._modelHomeDir}${poseFileName}`)
+        this.fetchAsset(`${this._modelHomeDir}${poseFileName}`)
           .then((response) => {
             if (response.ok) {
               return response.arrayBuffer();
@@ -323,7 +346,7 @@ export class LAppModel extends CubismUserModel {
       if (this._modelSetting.getUserDataFile() != "") {
         const userDataFile = this._modelSetting.getUserDataFile();
 
-        fetch(`${this._modelHomeDir}${userDataFile}`)
+        this.fetchAsset(`${this._modelHomeDir}${userDataFile}`)
           .then((response) => {
             if (response.ok) {
               return response.arrayBuffer();
@@ -479,6 +502,10 @@ export class LAppModel extends CubismUserModel {
   /**
    * テクスチャのセットアップ
    */
+  public createRenderer(): void {
+    super.createRenderer(maskBufferCount(this._model.getDrawableMasks()));
+  }
+
   private setupTextures(): void {
     console.log('Setting up textures for model:', this._modelHomeDir);
 
@@ -507,6 +534,7 @@ export class LAppModel extends CubismUserModel {
 
         // ロード完了時に呼び出すコールバック関数
         const onLoad = (textureInfo: TextureInfo): void => {
+          if (this._assetAbort.signal.aborted) return;
           this.getRenderer().bindTexture(modelTextureNumber, textureInfo.id);
 
           this._textureCount++;
@@ -606,6 +634,8 @@ export class LAppModel extends CubismUserModel {
       this._breath.updateParameters(this._model, deltaTimeSeconds);
     }
 
+    this.presentationUpdate?.(this);
+
     // 物理演算の設定
     if (this._physics != null) {
       this._physics.evaluate(this._model, deltaTimeSeconds);
@@ -676,7 +706,7 @@ export class LAppModel extends CubismUserModel {
       if (LAppDefine.DebugLogEnable) {
         console.log(`[APP] startMotion: Motion '${name}' not found in cache, fetching: ${motionFileName}`);
       }
-      fetch(`${this._modelHomeDir}${motionFileName}`)
+      this.fetchAsset(`${this._modelHomeDir}${motionFileName}`)
         .then((response) => {
           if (response.ok) {
             return response.arrayBuffer();
@@ -915,7 +945,7 @@ export class LAppModel extends CubismUserModel {
         );
       }
 
-      fetch(`${this._modelHomeDir}${motionFileName}`)
+      this.fetchAsset(`${this._modelHomeDir}${motionFileName}`)
         .then((response) => {
           if (response.ok) {
             return response.arrayBuffer();
@@ -1040,7 +1070,7 @@ export class LAppModel extends CubismUserModel {
     if (this._modelSetting.getModelFileName() != "") {
       const modelFileName = this._modelSetting.getModelFileName();
 
-      const response = await fetch(`${this._modelHomeDir}${modelFileName}`);
+      const response = await this.fetchAsset(`${this._modelHomeDir}${modelFileName}`);
       const arrayBuffer = await response.arrayBuffer();
 
       this._consistency = CubismMoc.hasMocConsistency(arrayBuffer);

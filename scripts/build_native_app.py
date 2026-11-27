@@ -12,7 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def build_native_app(root: Path, configuration: str = "release") -> Path:
     root = root.resolve()
-    subprocess.run(["npm", "--prefix", str(root / "desktop"), "run", "build"], check=True)
+    desktop = root / "desktop"
+    if not (desktop / "node_modules/.bin/electron-vite").is_file():
+        subprocess.run(["npm", "ci", "--include=dev"], cwd=desktop, check=True)
+    subprocess.run(["npm", "--prefix", str(desktop), "run", "build"], check=True)
     command = ["swift", "build", "--package-path", str(root / "native/DesktopPet"),
                "--build-path", str(root / ".runtime/native-build"), "-c", configuration]
     subprocess.run(command, check=True)

@@ -1,0 +1,62 @@
+{
+  "actions": [],
+  "expressions": [
+    {
+      "id": "blush",
+      "label": "脸红（制作中）",
+      "parameters": {
+        "ParamCheek": 1
+      },
+      "group": "face"
+    },
+    {
+      "id": "smile",
+      "label": "睁眼微笑（制作中）",
+      "parameters": {
+        "ParamMouthForm": 1
+      },
+      "group": "face"
+    },
+    {
+      "id": "closed-smile",
+      "label": "闭眼笑（制作中）",
+      "parameters": {
+        "ParamMouthForm": 1,
+        "ParamEyeLOpen": 0,
+        "ParamEyeROpen": 0,
+        "ParamEyeLSmile": 1,
+        "ParamEyeRSmile": 1
+      },
+      "group": "face"
+    },
+    {
+      "id": "smile-blush",
+      "label": "睁眼微笑＋脸红（制作中）",
+      "parameters": {
+        "ParamMouthForm": 1,
+        "ParamCheek": 1
+      },
+      "group": "face"
+    },
+    {
+      "id": "closed-smile-blush",
+      "label": "闭眼笑＋脸红（制作中）",
+      "parameters": {
+        "ParamMouthForm": 1,
+        "ParamCheek": 1,
+        "ParamEyeLOpen": 0,
+        "ParamEyeROpen": 0,
+        "ParamEyeLSmile": 1,
+        "ParamEyeRSmile": 1
+      },
+      "group": "face"
+    }
+  ],
+  "appearances": [],
+  "poses": [],
+  "angleIds": [
+    "ParamAngleX",
+    "ParamAngleY",
+    "ParamAngleZ"
+  ]
+}

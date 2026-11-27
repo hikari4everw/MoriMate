@@ -298,3 +298,16 @@ def test_isolated_backend_origin_must_match_actual_loopback_port():
     assert allowed_origin("http://127.0.0.1:12394", server_port=12394)
     assert not allowed_origin("http://127.0.0.1:12394", server_port=12393)
     assert not allowed_origin("https://example.com:12394", server_port=12394)
+
+
+def test_owner_pointer_subscription_stops_without_disrupting_chat(tmp_path, monkeypatch):
+    monkeypatch.setattr("open_llm_vtuber.companion.app.cursor_location", lambda: (-20, 42))
+    with make_client(tmp_path) as client, client.websocket_connect("/client-ws") as ws:
+        until(ws, "sharing-status")
+        ws.send_json({"type": "cursor-subscribe", "enabled": True})
+        assert until(ws, "cursor-position") == {"type": "cursor-position", "x": -20, "y": 42}
+        ws.send_json({"type": "cursor-subscribe", "enabled": False})
+        ws.send_json({"type": "status"})
+        assert until(ws, "status")["role"] == "owner"
+        ws.send_json({"type": "status"})
+        assert ws.receive_json()["type"] == "status"
